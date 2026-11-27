@@ -5,9 +5,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
 @tool
 def get_weather(city: str) -> str:
-    """ Get REAL-TIME current weather conditions for a city using OpenWeather API.
+    """Get REAL-TIME current weather conditions for a city using OpenWeather API.
 
     ALWAYS use this tool when the user asks about:
     - Current weather
@@ -17,7 +18,7 @@ def get_weather(city: str) -> str:
     - Weather conditions
 
     Do not use web search for current weather
-    
+
     Args:
         city: The name of the city (e.g Toronto, London)
 
@@ -29,14 +30,10 @@ def get_weather(city: str) -> str:
 
     if not api_key:
         return "OpenWeather API key is missing."
-    
+
     url = "https://api.openweathermap.org/data/2.5/weather"
 
-    params = {
-        "q": city,
-        "appid": api_key,
-        "units": "metric"
-    }
+    params = {"q": city, "appid": api_key, "units": "metric"}
 
     try:
         response = requests.get(url, params=params, timeout=10)

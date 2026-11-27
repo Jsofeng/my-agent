@@ -1,4 +1,5 @@
 """Email drafting and explicitly confirmed Gmail delivery."""
+
 import hashlib
 import os
 import smtplib
@@ -47,18 +48,31 @@ def generate_draft(recipient: str, subject: str, body: str) -> str:
     digest = _digest(recipient, subject, body)
     created = datetime.now(timezone.utc)
     with _connect() as db:
-        db.execute("INSERT INTO drafts VALUES (?, ?, ?, ?, ?, ?, 'pending')",
-                   (draft_id, recipient, subject, body, digest, created.isoformat()))
-    return (f"Email draft (ID: {draft_id})\nTo: {recipient}\nSubject: {subject}\n\n{body}\n\n"
-            "Not sent. To send this exact draft, reply in chat: send " + draft_id +
-            "\nTo discard it, reply: reject " + draft_id)
+        db.execute(
+            "INSERT INTO drafts VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+            (draft_id, recipient, subject, body, digest, created.isoformat()),
+        )
+    return (
+        f"Email draft (ID: {draft_id})\nTo: {recipient}\nSubject: {subject}\n\n{body}\n\n"
+        "Not sent. To send this exact draft, reply in chat: send "
+        + draft_id
+        + "\nTo discard it, reply: reject "
+        + draft_id
+    )
 
 
 def reject_draft(draft_id: str) -> str:
     """Discard a pending draft without sending it."""
     with _connect() as db:
-        cur = db.execute("UPDATE drafts SET status='rejected' WHERE id=? AND status='pending'", (draft_id,))
-    return "Draft rejected; no email was sent." if cur.rowcount else "Draft is unavailable, expired, or already handled."
+        cur = db.execute(
+            "UPDATE drafts SET status='rejected' WHERE id=? AND status='pending'",
+            (draft_id,),
+        )
+    return (
+        "Draft rejected; no email was sent."
+        if cur.rowcount
+        else "Draft is unavailable, expired, or already handled."
+    )
 
 
 def send_confirmed_draft(draft_id: str) -> str:
@@ -66,8 +80,11 @@ def send_confirmed_draft(draft_id: str) -> str:
     now = datetime.now(timezone.utc)
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT recipient,subject,body,digest,created_at,status FROM drafts WHERE id=?", (draft_id,)).fetchone()
-        if not row or row[5] != 'pending':
+        row = db.execute(
+            "SELECT recipient,subject,body,digest,created_at,status FROM drafts WHERE id=?",
+            (draft_id,),
+        ).fetchone()
+        if not row or row[5] != "pending":
             raise ValueError("Draft is unavailable, expired, or already handled.")
         recipient, subject, body, digest, created_at, _ = row
         if now - datetime.fromisoformat(created_at) > DRAFT_TTL:
@@ -93,8 +110,14 @@ def send_confirmed_draft(draft_id: str) -> str:
             server.send_message(msg)
     except Exception:
         with _connect() as db:
-            db.execute("UPDATE drafts SET status='failed' WHERE id=? AND status='sending'", (draft_id,))
+            db.execute(
+                "UPDATE drafts SET status='failed' WHERE id=? AND status='sending'",
+                (draft_id,),
+            )
         raise
     with _connect() as db:
-        db.execute("UPDATE drafts SET status='sent' WHERE id=? AND status='sending'", (draft_id,))
+        db.execute(
+            "UPDATE drafts SET status='sent' WHERE id=? AND status='sending'",
+            (draft_id,),
+        )
     return f"Confirmed draft {draft_id} sent to {recipient}."
