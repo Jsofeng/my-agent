@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4 # major pin; see docs/ci/DECISIONS.md
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5 # major pin; see docs/ci/DECISIONS.md
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: agents/requirements-dev.txt
+      - name: Install pinned checks
+        run: python -m pip install -r agents/requirements-dev.txt
+      - name: Run the complete blocking quality suite
+        run: make -C agents check PYTHON=python
+      - name: Create a source snapshot from the tagged commit
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="jarvis-${RELEASE_TAG}/" HEAD > "dist/jarvis-${RELEASE_TAG}.tar.gz"
+      - name: Generate notes from commit messages since the previous release
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          previous_tag="$(git tag --list 'v*' --sort=-version:refname | sed -n '2p')"
+          if [ -z "$previous_tag" ]; then
+            previous_tag="$(git rev-list --max-parents=0 HEAD)"
+          fi
+          git log --pretty=format:'- %s (%h)' "${previous_tag}..HEAD" > release-notes.md
+      - name: Publish the GitHub Release
+        uses: softprops/action-gh-release@v2 # major pin; see docs/ci/DECISIONS.md
+        with:
+          body_path: release-notes.md
+          files: dist/*.tar.gz

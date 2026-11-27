@@ -20,3 +20,4 @@
 - Run real Groq validation only from `workflow_dispatch`, with one synthetic prompt and schema validation; missing secret exits cleanly and all output suppresses prompts, candidate content, and keys.
 - Run dependency review only when pinned requirements files change, because dependency diffs are the only relevant inputs and the fast audit already covers every PR.
 - Pin actionlint at v1.7.12 and invoke the official binary through Go in CI, because actionlint is a CLI tool rather than a GitHub Action.
+- Attach a `git archive` source snapshot to tag releases instead of a Python sdist, because the repository has no build backend or complete runtime dependency manifest and therefore is not packageable as a Python distribution.
