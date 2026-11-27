@@ -6,7 +6,7 @@
 - Ignore S608 only on dynamic SQL whose variable fragments are generated exclusively from counts of bound `?` placeholders; user values remain bound parameters.
 - Allow ANN401 at third-party/UI boundaries with no stable typed protocol; strict mypy still checks the package and every other annotation rule is enforced.
 - Keep the measured Edith coverage floor at 77.3 percent from the complete local suite; raise it when adding tests, never lower it without a reviewed decision.
-- Use major-tag references for GitHub Actions, because repository policy allows major pins and Dependabot will keep them current; pinning to a full SHA can be adopted after actionlint and GitHub runner validation.
+- Use major-tag references for GitHub Actions, because repository policy allows major pins and Dependabot will keep them current; use Node 24-compatible major lines for GitHub-hosted runners.
 - Keep the CI-required PR job in one stable job to give branch protection one durable required status and reduce setup overhead.
 - Run slow MiniLM and retrieval/performance evaluation outside the blocking fast PR path; model download occurs only before offline slow tests.
 - Limit CD to a version-tagged GitHub Release with notes; the app has no checked-in deployment target or package build configuration.
@@ -21,3 +21,4 @@
 - Run dependency review only when pinned requirements files change, because dependency diffs are the only relevant inputs and the fast audit already covers every PR.
 - Pin actionlint at v1.7.12 and invoke the official binary through Go in CI, because actionlint is a CLI tool rather than a GitHub Action.
 - Attach a `git archive` source snapshot to tag releases instead of a Python sdist, because the repository has no build backend or complete runtime dependency manifest and therefore is not packageable as a Python distribution.
+- Pin the Gitleaks action to its Node 24-compatible v3 line and CLI v8.30.1, disable PR comments, and grant no token permissions to the scanner because a blocking check does not need to comment.

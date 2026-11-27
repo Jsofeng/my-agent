@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4 # major pin; see docs/ci/DECISIONS.md
+      - uses: actions/checkout@v7 # major pin; see docs/ci/DECISIONS.md
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5 # major pin; see docs/ci/DECISIONS.md
+      - uses: actions/setup-python@v7 # major pin; see docs/ci/DECISIONS.md
         with:
           python-version: "3.11"
           cache: pip
@@ -45,7 +45,7 @@ jobs:
           fi
           git log --pretty=format:'- %s (%h)' "${previous_tag}..HEAD" > release-notes.md
       - name: Publish the GitHub Release
-        uses: softprops/action-gh-release@v2 # major pin; see docs/ci/DECISIONS.md
+        uses: softprops/action-gh-release@v3 # major pin; see docs/ci/DECISIONS.md
         with:
           body_path: release-notes.md
           files: dist/*.tar.gz

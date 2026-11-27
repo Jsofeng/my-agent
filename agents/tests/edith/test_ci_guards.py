@@ -5,6 +5,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
+from scripts.ci_guard import validate_migration_history
+
 ROOT = Path(__file__).resolve().parents[2]
 KNOWN_UNTESTED_LEGACY_TOOLS = {
     "email": "legacy integration requires a private mail account",
@@ -88,3 +92,24 @@ def test_schema_migration_changes_include_a_migration_test() -> None:
         assert "agents/tests/edith/test_foundation.py" in changed, (
             "Schema migration changes require a migration test in test_foundation.py"
         )
+
+
+def test_schema_guard_rejects_mutation_without_an_appended_migration() -> None:
+    previous = ["CREATE TABLE sample(id INTEGER);"]
+    with pytest.raises(ValueError, match="immutable"):
+        validate_migration_history(
+            previous,
+            ["CREATE TABLE sample(id INTEGER, extra TEXT);"],
+            {"agents/edith/db/migrations.py"},
+        )
+    with pytest.raises(ValueError, match="migration test"):
+        validate_migration_history(
+            previous,
+            [*previous, "ALTER TABLE sample ADD COLUMN extra TEXT;"],
+            {"agents/edith/db/migrations.py"},
+        )
+    validate_migration_history(
+        previous,
+        [*previous, "ALTER TABLE sample ADD COLUMN extra TEXT;"],
+        {"agents/edith/db/migrations.py", "agents/tests/edith/test_foundation.py"},
+    )

@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4 # major pin; see docs/ci/DECISIONS.md
+      - uses: actions/checkout@v7 # major pin; see docs/ci/DECISIONS.md
       - name: Review dependency changes for vulnerabilities and licenses
         uses: actions/dependency-review-action@v5 # major pin; see docs/ci/DECISIONS.md
         with:
