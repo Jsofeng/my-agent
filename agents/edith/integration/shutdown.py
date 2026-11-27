@@ -6,17 +6,20 @@ import atexit
 import logging
 import signal
 import threading
-from .background_worker import ExtractionWorker
-from ..config import config
+from types import FrameType
+from typing import Any
 
+from ..config import config
+from .background_worker import ExtractionWorker
 
 logger = logging.getLogger(__name__)
 _registration_lock = threading.Lock()
 _registered: set[int] = set()
 
 
-def register_shutdown_flush(worker: ExtractionWorker,
-                           timeout_seconds: float = config.shutdown_flush_timeout_seconds) -> None:
+def register_shutdown_flush(
+    worker: ExtractionWorker, timeout_seconds: float = config.shutdown_flush_timeout_seconds
+) -> None:
     worker_id = id(worker)
     with _registration_lock:
         if worker_id in _registered:
@@ -41,7 +44,7 @@ def register_shutdown_flush(worker: ExtractionWorker,
     for signum in (signal.SIGINT, signal.SIGTERM):
         previous = signal.getsignal(signum)
 
-        def handle(signum, frame, previous_handler=previous):
+        def handle(signum: int, frame: FrameType | None, previous_handler: Any = previous) -> None:
             flush()
             if callable(previous_handler):
                 previous_handler(signum, frame)

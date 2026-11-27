@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import threading
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 import numpy as np
 
@@ -16,9 +19,14 @@ from ..vector.sync import VectorSynchronizer
 
 logger = logging.getLogger(__name__)
 
+
 class MemoryConsolidator:
-    def __init__(self, repository: MemoryRepository, synchronizer: VectorSynchronizer | None = None,
-                 settings: EdithConfig = config):
+    def __init__(
+        self,
+        repository: MemoryRepository,
+        synchronizer: VectorSynchronizer | None = None,
+        settings: EdithConfig = config,
+    ) -> None:
         self.repository = repository
         self.synchronizer = synchronizer
         self.settings = settings
@@ -32,7 +40,9 @@ class MemoryConsolidator:
                 "INSERT INTO consolidation_runs(started_at,status,stats_json) VALUES(?,'running','{}')",
                 (started,),
             )
-            run_id = int(cursor.lastrowid)
+            if cursor.lastrowid is None:
+                raise RuntimeError("SQLite insert did not return a consolidation run ID")
+            run_id = cursor.lastrowid
             self.repository.connections.get().commit()
         try:
             archived = 0
@@ -53,8 +63,13 @@ class MemoryConsolidator:
                 target_id = None
                 for survivor_id, survivor_vector in surviving.get(key, []):
                     if vector.size == survivor_vector.size and vector.size:
-                        similarity = float(np.dot(vector, survivor_vector) /
-                                           max(float(np.linalg.norm(vector) * np.linalg.norm(survivor_vector)), 1e-12))
+                        similarity = float(
+                            np.dot(vector, survivor_vector)
+                            / max(
+                                float(np.linalg.norm(vector) * np.linalg.norm(survivor_vector)),
+                                1e-12,
+                            )
+                        )
                         if similarity >= self.settings.dup_threshold:
                             target_id = survivor_id
                             break
@@ -72,7 +87,7 @@ class MemoryConsolidator:
                 "AND kind IN ('event','experience','achievement') ORDER BY subject,predicate,occurred_at,id",
                 (self.repository.user_id,),
             ).fetchall()
-            groups: dict[tuple[str, str], list[dict]] = {}
+            groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
             for row in rows:
                 item = dict(row)
                 key = (item.get("subject") or "user", item.get("predicate") or item["kind"])
@@ -89,12 +104,20 @@ class MemoryConsolidator:
                     (item.get("occurred_at") or "date unknown") + " — " + item["content"]
                     for item in ungrouped
                 )
-                summary_id = self.repository.consolidate_memories(MemoryInput(
-                    layer="episodic", kind="experience", content=text[:10000], subject=subject,
-                    predicate=predicate, importance=max(float(item["importance"]) for item in ungrouped),
-                    confidence=min(float(item["confidence"]) for item in ungrouped),
-                    provenance="inferred", occurred_at=ungrouped[-1].get("occurred_at"),
-                ), source_ids)
+                summary_id = self.repository.consolidate_memories(
+                    MemoryInput(
+                        layer="episodic",
+                        kind="experience",
+                        content=text[:10000],
+                        subject=subject,
+                        predicate=predicate,
+                        importance=max(float(item["importance"]) for item in ungrouped),
+                        confidence=min(float(item["confidence"]) for item in ungrouped),
+                        provenance="inferred",
+                        occurred_at=ungrouped[-1].get("occurred_at"),
+                    ),
+                    source_ids,
+                )
                 if self.synchronizer:
                     for source_id in source_ids:
                         self.synchronizer.remove_from_index(source_id)
@@ -103,7 +126,7 @@ class MemoryConsolidator:
                 summaries += 1
 
             # Importance decays gently with age while preserving access reinforcement.
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             active = db.execute(
                 "SELECT id,layer,kind,subject,predicate,importance,confidence,access_count,updated_at "
                 "FROM memories WHERE user_id=? AND status='active'",
@@ -112,16 +135,26 @@ class MemoryConsolidator:
             stale_flagged = 0
             for row in active:
                 try:
-                    age_days = max(0.0, (now - datetime.fromisoformat(
-                        str(row["updated_at"]).replace("Z", "+00:00")).astimezone(timezone.utc)).total_seconds() / 86400)
+                    age_days = max(
+                        0.0,
+                        (
+                            now
+                            - datetime.fromisoformat(
+                                str(row["updated_at"]).replace("Z", "+00:00")
+                            ).astimezone(UTC)
+                        ).total_seconds()
+                        / 86400,
+                    )
                 except (TypeError, ValueError):
                     age_days = 0.0
                 decay = self.settings.importance_annual_decay ** (age_days / 365.0)
                 use_boost = min(0.15, 0.02 * int(row["access_count"]))
                 score = min(1.0, max(0.0, float(row["importance"]) * decay + use_boost))
-                stale = (row["layer"] == "semantic"
-                         and age_days >= self.settings.stale_fact_days
-                         and int(row["access_count"]) <= self.settings.stale_fact_max_accesses)
+                stale = (
+                    row["layer"] == "semantic"
+                    and age_days >= self.settings.stale_fact_days
+                    and int(row["access_count"]) <= self.settings.stale_fact_max_accesses
+                )
                 with self.repository._write_lock:
                     db.execute("UPDATE memories SET importance=? WHERE id=?", (score, row["id"]))
                     if stale:
@@ -136,13 +169,19 @@ class MemoryConsolidator:
                 db.commit()
 
             themes = self._queue_recurring_themes(active)
-            stats = {"archived": archived, "summaries": summaries, "merged_semantic": merged,
-                     "stale_flagged": stale_flagged,
-                     "inferred_themes_queued": themes,
-                     "importance_recomputed": len(active)}
+            stats = {
+                "archived": archived,
+                "summaries": summaries,
+                "merged_semantic": merged,
+                "stale_flagged": stale_flagged,
+                "inferred_themes_queued": themes,
+                "importance_recomputed": len(active),
+            }
             with self.repository._write_lock:
-                db.execute("UPDATE consolidation_runs SET finished_at=?,status='complete',stats_json=? WHERE id=?",
-                           (utc_now(), json.dumps(stats), run_id))
+                db.execute(
+                    "UPDATE consolidation_runs SET finished_at=?,status='complete',stats_json=? WHERE id=?",
+                    (utc_now(), json.dumps(stats), run_id),
+                )
                 db.commit()
             return {"run_id": run_id, **stats}
         except Exception as exc:
@@ -176,18 +215,23 @@ class MemoryConsolidator:
     def unarchive(self, summary_id: int) -> int:
         with self.repository._write_lock:
             db = self.repository.connections.get()
-            sources = [int(row[0]) for row in db.execute(
-                "SELECT id FROM memories WHERE user_id=? AND status='archived' AND consolidated_into=?",
-                (self.repository.user_id, int(summary_id)),
-            ).fetchall()]
+            sources = [
+                int(row[0])
+                for row in db.execute(
+                    "SELECT id FROM memories WHERE user_id=? AND status='archived' AND consolidated_into=?",
+                    (self.repository.user_id, int(summary_id)),
+                ).fetchall()
+            ]
             cursor = db.execute(
                 "UPDATE memories SET status='active',consolidated_into=NULL,updated_at=? "
                 "WHERE user_id=? AND status='archived' AND consolidated_into=?",
                 (utc_now(), self.repository.user_id, int(summary_id)),
             )
             changed = int(cursor.rowcount)
-            db.execute("UPDATE memories SET status='archived',index_status='pending',updated_at=? WHERE id=? AND user_id=? AND status='active'",
-                       (utc_now(), int(summary_id), self.repository.user_id))
+            db.execute(
+                "UPDATE memories SET status='archived',index_status='pending',updated_at=? WHERE id=? AND user_id=? AND status='active'",
+                (utc_now(), int(summary_id), self.repository.user_id),
+            )
             self.repository._event(int(summary_id), "unarchive")
             db.commit()
         if self.synchronizer:
@@ -195,12 +239,12 @@ class MemoryConsolidator:
                 self.synchronizer.remove_from_index(int(summary_id))
                 for source_id in sources:
                     self.synchronizer.index_memory(source_id)
-            except Exception:
+            except Exception as exc:
                 # Startup reconciliation will recover pending active vectors.
-                pass
+                logger.warning("Vector reconciliation deferred (%s)", type(exc).__name__)
         return changed
 
-    def _queue_recurring_themes(self, active_rows) -> int:
+    def _queue_recurring_themes(self, active_rows: Sequence[sqlite3.Row]) -> int:
         counts: dict[tuple[str, str], int] = {}
         for row in active_rows:
             if row["layer"] == "semantic":
@@ -210,31 +254,58 @@ class MemoryConsolidator:
         top = [(key, count) for key, count in counts.items() if count >= 3]
         if not top:
             return 0
-        conversation = self.repository.connections.get().execute(
-            "SELECT id FROM conversations WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1",
-            (self.repository.user_id,),
-        ).fetchone()
+        conversation = (
+            self.repository.connections.get()
+            .execute(
+                "SELECT id FROM conversations WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1",
+                (self.repository.user_id,),
+            )
+            .fetchone()
+        )
         if conversation is None:
             return 0
         queued = 0
         for (kind, predicate), _ in top:
-            content = "A recurring theme in saved %s memories is %s." % (kind, predicate.replace("_", " "))
-            candidate = {"layer": "semantic", "kind": "interest", "content": content,
-                         "subject": "user", "predicate": "inferred_theme", "importance": 0.4,
-                         "confidence": 0.4, "provenance": "inferred", "entities": []}
+            content = "A recurring theme in saved {} memories is {}.".format(
+                kind,
+                predicate.replace("_", " "),
+            )
+            candidate = {
+                "layer": "semantic",
+                "kind": "interest",
+                "content": content,
+                "subject": "user",
+                "predicate": "inferred_theme",
+                "importance": 0.4,
+                "confidence": 0.4,
+                "provenance": "inferred",
+                "entities": [],
+            }
             encoded = json.dumps(candidate, ensure_ascii=False)
-            exists = self.repository.connections.get().execute(
-                "SELECT 1 FROM pending_confirmations WHERE conversation_id=? AND reason='inferred_theme' "
-                "AND candidate_json=? AND status IN ('pending','asked') LIMIT 1",
-                (int(conversation["id"]), encoded),
-            ).fetchone()
-            already_saved = self.repository.connections.get().execute(
-                "SELECT 1 FROM memories WHERE user_id=? AND layer='semantic' AND content=? "
-                "AND status='active' LIMIT 1", (self.repository.user_id, content),
-            ).fetchone()
+            exists = (
+                self.repository.connections.get()
+                .execute(
+                    "SELECT 1 FROM pending_confirmations WHERE conversation_id=? AND reason='inferred_theme' "
+                    "AND candidate_json=? AND status IN ('pending','asked') LIMIT 1",
+                    (int(conversation["id"]), encoded),
+                )
+                .fetchone()
+            )
+            already_saved = (
+                self.repository.connections.get()
+                .execute(
+                    "SELECT 1 FROM memories WHERE user_id=? AND layer='semantic' AND content=? "
+                    "AND status='active' LIMIT 1",
+                    (self.repository.user_id, content),
+                )
+                .fetchone()
+            )
             if not exists and not already_saved:
                 self.repository.add_pending_confirmation(
-                    int(conversation["id"]), candidate, "inferred_theme",
-                    self.settings.pending_confirmation_ttl_turns)
+                    int(conversation["id"]),
+                    candidate,
+                    "inferred_theme",
+                    self.settings.pending_confirmation_ttl_turns,
+                )
                 queued += 1
         return queued

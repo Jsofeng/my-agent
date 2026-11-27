@@ -40,20 +40,23 @@ class VectorTests(unittest.TestCase):
         self.addCleanup(self.repo.close)
         self.embedder = FakeEmbedder()
         self.index_path = self.root / "edith.faiss"
-        self.sync = VectorSynchronizer(self.repo, self.embedder,
-                                       FaissVectorStore(3), self.index_path)
+        self.sync = VectorSynchronizer(
+            self.repo, self.embedder, FaissVectorStore(3), self.index_path
+        )
 
     def add(self, content, kind="preference", subject="user"):
-        return self.repo.create_memory(MemoryInput(
-            layer="semantic", kind=kind, content=content, subject=subject))
+        return self.repo.create_memory(
+            MemoryInput(layer="semantic", kind=kind, content=content, subject=subject)
+        )
 
     def test_semantic_similarity_without_shared_keywords_and_filters(self):
         fruit = self.add("Likes tart fruit", kind="preference", subject="user")
         self.add("Release date is not known", kind="event", subject="Project Red")
         self.sync.reconcile()
         # Query's words differ from the stored memory, but the fake semantic vectors match.
-        results = self.sync.search("Citrus is a favorite", top_k=2, layer="semantic",
-                                   kind="preference", subject="user")
+        results = self.sync.search(
+            "Citrus is a favorite", top_k=2, layer="semantic", kind="preference", subject="user"
+        )
         self.assertEqual([row["id"] for row in results], [fruit])
         self.assertAlmostEqual(results[0]["similarity"], 1.0)
 
@@ -71,13 +74,17 @@ class VectorTests(unittest.TestCase):
         self.sync.reconcile()
         initial_embed_calls = self.embedder.calls
         self.index_path.unlink()
-        restarted = VectorSynchronizer(self.repo, self.embedder, FaissVectorStore(3), self.index_path)
+        restarted = VectorSynchronizer(
+            self.repo, self.embedder, FaissVectorStore(3), self.index_path
+        )
         result = restarted.reconcile()
         self.assertTrue(result["rebuilt"])
         self.assertEqual(self.embedder.calls, initial_embed_calls)
         self.assertIn(memory_id, restarted.store.ids())
         self.index_path.write_bytes(b"not a faiss index")
-        restarted_again = VectorSynchronizer(self.repo, self.embedder, FaissVectorStore(3), self.index_path)
+        restarted_again = VectorSynchronizer(
+            self.repo, self.embedder, FaissVectorStore(3), self.index_path
+        )
         result = restarted_again.reconcile()
         self.assertTrue(result["rebuilt"])
         self.assertEqual(self.embedder.calls, initial_embed_calls)

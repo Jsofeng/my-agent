@@ -13,19 +13,21 @@ from .base import VectorStore
 
 
 class FaissVectorStore(VectorStore):
-    def __init__(self, dimension: int = 384):
+    def __init__(self, dimension: int = 384) -> None:
         self.dimension = int(dimension)
         self._lock = threading.RLock()
         self._index = self._new_index()
 
-    def _new_index(self):
+    def _new_index(self) -> faiss.IndexIDMap2:
         return faiss.IndexIDMap2(faiss.IndexFlatIP(self.dimension))
 
     def add(self, memory_id: int, vector: np.ndarray) -> None:
         normalized = self._normalize(vector)
         with self._lock:
             self._index.remove_ids(np.asarray([int(memory_id)], dtype=np.int64))
-            self._index.add_with_ids(normalized.reshape(1, -1), np.asarray([memory_id], dtype=np.int64))
+            self._index.add_with_ids(
+                normalized.reshape(1, -1), np.asarray([memory_id], dtype=np.int64)
+            )
 
     def remove(self, memory_id: int) -> None:
         with self._lock:
@@ -39,7 +41,11 @@ class FaissVectorStore(VectorStore):
             if self._index.ntotal == 0:
                 return []
             scores, ids = self._index.search(query, min(int(top_k), int(self._index.ntotal)))
-            return [(int(idx), float(score)) for idx, score in zip(ids[0], scores[0]) if idx >= 0]
+            return [
+                (int(idx), float(score))
+                for idx, score in zip(ids[0], scores[0], strict=False)
+                if idx >= 0
+            ]
 
     def ids(self) -> set[int]:
         with self._lock:

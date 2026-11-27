@@ -6,12 +6,19 @@ import re
 
 from ..models import SecretScanResult
 
-
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("credential", re.compile(r"(?i)\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b")),
+    (
+        "credential",
+        re.compile(
+            r"(?i)\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
+        ),
+    ),
     ("token", re.compile(r"(?i)\b(?:bearer\s+)?[A-Za-z0-9_-]{32,}\b")),
     ("card_number", re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")),
-    ("government_id", re.compile(r"(?i)\b(?:\d{3}-\d{3}-\d{3}|\d{3}[- ]?\d{3}[- ]?\d{3}|\d{3}-\d{2}-\d{4})\b")),
+    (
+        "government_id",
+        re.compile(r"(?i)\b(?:\d{3}-\d{3}-\d{3}|\d{3}[- ]?\d{3}[- ]?\d{3}|\d{3}-\d{2}-\d{4})\b"),
+    ),
 )
 
 

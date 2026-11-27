@@ -1,8 +1,29 @@
+# Local runtime data and confidential credentials
 .env
-.venv/
-__pycache__/
-*.pyc
-.DS_Store
+.env.*
+!.env.example
 credentials.json
 token.json
+token.js
+data/
+*.db
+*.db-*
+*.sqlite
 *.sqlite3
+*.faiss
+.gradio/
+
+# Python tooling and build outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+venv/
+dist/
+build/
+*.egg-info/

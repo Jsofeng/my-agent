@@ -7,32 +7,35 @@ import queue
 import threading
 import time
 from time import monotonic
-from typing import Optional
 
 from ..config import EdithConfig, config
 from ..db.repository import MemoryRepository
 from ..extraction.extractor import ExtractionService
 
-
 logger = logging.getLogger(__name__)
 
 
 class _Barrier:
-    def __init__(self):
+    def __init__(self) -> None:
         self.done = threading.Event()
 
 
 class ExtractionWorker:
-    def __init__(self, repository: MemoryRepository, extractor: ExtractionService,
-                 settings: EdithConfig = config, max_retries: int = 3,
-                 backoff_seconds: float = 0.25):
+    def __init__(
+        self,
+        repository: MemoryRepository,
+        extractor: ExtractionService,
+        settings: EdithConfig = config,
+        max_retries: int = 3,
+        backoff_seconds: float = 0.25,
+    ) -> None:
         self.repository = repository
         self.extractor = extractor
         self.settings = settings
         self.max_retries = max_retries
         self.backoff_seconds = backoff_seconds
-        self._queue: queue.Queue = queue.Queue()
-        self._thread: Optional[threading.Thread] = None
+        self._queue: queue.Queue[int | _Barrier | None] = queue.Queue()
+        self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
         self._queued: set[int] = set()
         self._idle_timers: dict[int, threading.Timer] = {}
@@ -136,13 +139,22 @@ class ExtractionWorker:
         for attempt in range(self.max_retries + 1):
             try:
                 stats = self.extractor.process_conversation(conversation_id)
-                logger.info("Extraction completed (conversation_id=%d,processed=%d,saved=%d,pending=%d,skipped=%d)",
-                            conversation_id, stats["processed"], stats["saved"],
-                            stats["pending"], stats["skipped"])
+                logger.info(
+                    "Extraction completed (conversation_id=%d,processed=%d,saved=%d,pending=%d,skipped=%d)",
+                    conversation_id,
+                    stats["processed"],
+                    stats["saved"],
+                    stats["pending"],
+                    stats["skipped"],
+                )
                 return
             except Exception as exc:
-                logger.error("Extraction retry scheduled (conversation_id=%d,attempt=%d,error_type=%s)",
-                             conversation_id, attempt + 1, type(exc).__name__)
+                logger.error(
+                    "Extraction retry scheduled (conversation_id=%d,attempt=%d,error_type=%s)",
+                    conversation_id,
+                    attempt + 1,
+                    type(exc).__name__,
+                )
                 if attempt < self.max_retries:
-                    time.sleep(self.backoff_seconds * (2 ** attempt))
+                    time.sleep(self.backoff_seconds * (2**attempt))
         logger.error("Extraction retries exhausted (conversation_id=%d)", conversation_id)

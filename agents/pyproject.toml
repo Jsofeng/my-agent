@@ -1,0 +1,62 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["."]
+extend-exclude = ["data", ".gradio"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "S", "SIM"]
+ignore = ["UP031"] # Existing percent interpolation has wider format semantics; modernize incrementally.
+
+[tool.ruff.lint.per-file-ignores]
+# TODO(CI-LEGACY): remove each exception as the named legacy module is modernized.
+"Gradio_UI.py" = ["B006", "I001", "SIM102", "UP009", "UP028", "UP045"]
+"jarvis.py" = ["E402", "F401", "I001", "S104"]
+"tools/calendar.py" = ["E401", "I001", "UP017"]
+"tools/email.py" = ["UP017"]
+"tools/final_answer.py" = ["F401", "I001"]
+"tools/stocks.py" = ["B905", "I001", "S110"]
+"tools/weather.py" = ["I001"]
+"tests/test_calendar.py" = ["S106", "SIM117"]
+"tests/edith/test_extraction.py" = ["S105"] # Deliberate synthetic scanner fixtures.
+"tests/edith/test_foundation.py" = ["S105"] # Deliberate synthetic scanner fixtures.
+"tests/edith/test_real_model.py" = ["S101", "S603"] # The test runs a fixed local Python snippet.
+# Dynamic SQL is assembled only from a count of `?` placeholders, never user values.
+"edith/context/context_manager.py" = ["S608"]
+"edith/context/entity_resolver.py" = ["S608"]
+"edith/db/repository.py" = ["S608", "ANN401"]
+"edith/tools/memory_tools.py" = ["S608"]
+"edith/vector/sync.py" = ["S608"]
+# `Any` marks third-party framework and UI boundaries that have no stable public protocols.
+"edith/consolidation/scheduler.py" = ["ANN401"]
+"edith/embeddings/sentence_transformer.py" = ["ANN401"]
+"edith/extraction/extractor.py" = ["ANN401"]
+"edith/inspector.py" = ["ANN401"]
+"edith/integration/jarvis_adapter.py" = ["ANN401"]
+"edith/integration/shutdown.py" = ["ANN401"]
+"edith/updating/conflicts.py" = ["ANN401"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["edith"]
+strict = true
+ignore_missing_imports = true
+# FAISS, APScheduler, and smolagents currently do not publish typing metadata.
+disable_error_code = ["import-untyped", "untyped-decorator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib --strict-markers --timeout=30 --disable-socket"
+markers = [
+    "slow: uses the real locally cached MiniLM model; never downloads model files",
+    "integration: exercises multiple application components together",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["edith"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 77.3

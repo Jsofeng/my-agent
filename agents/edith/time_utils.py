@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
-from typing import Optional
 
 
-def normalize_utc_timestamp(value: Optional[str], user_timezone: str) -> Optional[str]:
+def normalize_utc_timestamp(value: str | None, user_timezone: str) -> str | None:
     """Normalize ISO datetimes to UTC; retain date-only values as calendar dates."""
     if value is None:
         return None
@@ -16,4 +15,4 @@ def normalize_utc_timestamp(value: Optional[str], user_timezone: str) -> Optiona
         return parsed.date().isoformat()
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=ZoneInfo(user_timezone))
-    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")

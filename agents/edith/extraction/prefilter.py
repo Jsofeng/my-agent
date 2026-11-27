@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Sequence
-
+from collections.abc import Sequence
 
 _TRIVIAL = re.compile(
     r"(?i)^(?:hi|hello|hey|thanks?|thank you|ok(?:ay)?|sure|great|got it|lol|haha|bye)[!. ]*$"

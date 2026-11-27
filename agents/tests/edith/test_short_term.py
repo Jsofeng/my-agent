@@ -26,13 +26,22 @@ class ShortTermTests(unittest.TestCase):
 
     def test_maintains_summary_over_threshold_and_injects_recent_turns(self):
         for turn in range(10):
-            self.repo.add_message(self.conversation_id, "user",
-                                  "Synthetic turn %d discusses a fictional topic and has several useful words." % turn)
-            self.repo.add_message(self.conversation_id, "assistant",
-                                  "Synthetic reply explains the imaginary example in a few sentences.")
-        settings = EdithConfig(rolling_summary_token_threshold=30,
-                               rolling_summary_recent_messages=4,
-                               short_term_context_token_budget=500)
+            self.repo.add_message(
+                self.conversation_id,
+                "user",
+                "Synthetic turn %d discusses a fictional topic and has several useful words."
+                % turn,
+            )
+            self.repo.add_message(
+                self.conversation_id,
+                "assistant",
+                "Synthetic reply explains the imaginary example in a few sentences.",
+            )
+        settings = EdithConfig(
+            rolling_summary_token_threshold=30,
+            rolling_summary_recent_messages=4,
+            short_term_context_token_budget=500,
+        )
         client = FakeSummaryClient()
         service = RollingSummaryService(self.repo, client, settings)
         self.assertTrue(service.maintain(self.conversation_id))
@@ -41,19 +50,23 @@ class ShortTermTests(unittest.TestCase):
         self.assertEqual(summary["covers_up_to_message_id"], 16)
         self.assertEqual(client.prompts[0][2], 0.0)
         context = build_short_term_context(
-            self.repo, self.conversation_id,
-            "Synthetic turn 9 discusses a fictional topic and has several useful words.", settings)
+            self.repo,
+            self.conversation_id,
+            "Synthetic turn 9 discusses a fictional topic and has several useful words.",
+            settings,
+        )
         self.assertIn("<conversation_context>", context)
         self.assertIn("rolling_summary", context)
         self.assertNotIn("Synthetic turn 9", context)
         self.assertIn("Synthetic reply", context)
 
     def test_summary_is_not_rewritten_without_new_covered_turns(self):
-        for turn in range(6):
+        for _turn in range(6):
             self.repo.add_message(self.conversation_id, "user", "A" * 100)
             self.repo.add_message(self.conversation_id, "assistant", "B" * 100)
-        settings = EdithConfig(rolling_summary_token_threshold=10,
-                               rolling_summary_recent_messages=2)
+        settings = EdithConfig(
+            rolling_summary_token_threshold=10, rolling_summary_recent_messages=2
+        )
         client = FakeSummaryClient()
         service = RollingSummaryService(self.repo, client, settings)
         self.assertTrue(service.maintain(self.conversation_id))

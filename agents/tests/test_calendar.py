@@ -1,13 +1,20 @@
 import re
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
+from zoneinfo import ZoneInfo
 
 from tools import calendar as cal
 
 
 class CalendarToolsTests(unittest.TestCase):
+    @staticmethod
+    def future_time(hour: int = 10) -> str:
+        future = datetime.now(ZoneInfo("America/Toronto")) + timedelta(days=2)
+        return future.replace(hour=hour, minute=0, second=0, microsecond=0).isoformat()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -35,16 +42,15 @@ class CalendarToolsTests(unittest.TestCase):
                 Path(self.temp.name) / "missing-token.json",
             ],
         ):
-            with self.assertRaisesRegex(cal.CalendarSetupError, "not configured"):
-                cal._service()
+            with patch.object(cal.os, "getenv", return_value=""):
+                with self.assertRaisesRegex(cal.CalendarSetupError, "token found"):
+                    cal._service()
         self.service_patch.start()
 
     def test_oauth_token_refresh_and_service_creation_are_mocked(self):
         self.service_patch.stop()
         credentials = Mock(valid=False, expired=True, refresh_token="test-only")
-        credentials.refresh.side_effect = lambda _request: setattr(
-            credentials, "valid", True
-        )
+        credentials.refresh.side_effect = lambda _request: setattr(credentials, "valid", True)
         mock_service = Mock()
         with (
             patch.object(
@@ -57,6 +63,7 @@ class CalendarToolsTests(unittest.TestCase):
             ),
             patch.object(cal.Path, "is_file", return_value=True),
             patch.object(cal.Path, "write_text") as write_token,
+            patch.object(cal.os, "getenv", return_value=""),
             patch(
                 "google.oauth2.credentials.Credentials.from_authorized_user_file",
                 return_value=credentials,
@@ -66,9 +73,7 @@ class CalendarToolsTests(unittest.TestCase):
                 "google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file",
                 side_effect=AssertionError("OAuth flow must not run in tests"),
             ),
-            patch(
-                "googleapiclient.discovery.build", return_value=mock_service
-            ) as build,
+            patch("googleapiclient.discovery.build", return_value=mock_service) as build,
         ):
             self.assertIs(cal._service(), mock_service)
         credentials.refresh.assert_called_once_with(request_class.return_value)
@@ -76,7 +81,7 @@ class CalendarToolsTests(unittest.TestCase):
         build.assert_called_once_with(
             "calendar", "v3", credentials=credentials, cache_discovery=False
         )
-        write_token.assert_called_once()
+        write_token.assert_not_called()
         self.service_patch.start()
 
     def test_create_reminder_has_default_alert_and_recurrence(self):
@@ -88,7 +93,7 @@ class CalendarToolsTests(unittest.TestCase):
             cal.create_reminder,
             title="Study",
             description="Review",
-            start_time="2026-11-20T19:00",
+            start_time=self.future_time(19),
             timezone="America/Toronto",
             duration_minutes=30,
             alert=None,
@@ -110,8 +115,8 @@ class CalendarToolsTests(unittest.TestCase):
             cal.create_event,
             title="Meeting",
             description="",
-            start_time="2026-11-20T10:00",
-            end_time="2026-11-20T11:00",
+            start_time=self.future_time(10),
+            end_time=self.future_time(11),
             timezone="America/Toronto",
         )
         with self.assertRaisesRegex(ValueError, "later"):
@@ -119,8 +124,8 @@ class CalendarToolsTests(unittest.TestCase):
                 cal.create_event,
                 title="Bad",
                 description="",
-                start_time="2026-11-20T11:00",
-                end_time="2026-11-20T10:00",
+                start_time=self.future_time(11),
+                end_time=self.future_time(10),
                 timezone="America/Toronto",
             )
 
