@@ -89,6 +89,24 @@ class FoundationTests(unittest.TestCase):
             1,
         )
 
+    def test_migrates_a_previous_schema_version_forward(self):
+        import sqlite3
+
+        from edith.db.migrations import MIGRATIONS, apply_migrations
+
+        legacy = sqlite3.connect(":memory:")
+        legacy.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+        legacy.execute("INSERT INTO schema_version(version) VALUES (1)")
+        legacy.executescript(MIGRATIONS[0])
+        apply_migrations(legacy)
+        version = legacy.execute("SELECT version FROM schema_version").fetchone()[0]
+        self.assertEqual(version, len(MIGRATIONS))
+        self.assertIsNotNone(
+            legacy.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_entities'"
+            ).fetchone()
+        )
+
     def test_concurrent_writes_share_repository(self):
         conversation_id = self.repo.create_conversation()
 

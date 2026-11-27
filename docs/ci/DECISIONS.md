@@ -13,3 +13,4 @@
 - Do not enable the optional live Groq workflow until a maintainer requests it; default CI has no API secret and makes no LLM network calls.
 - Defer `pytest-randomly`; current tests pass without order-sensitive plugins and adding it would churn deterministic fixtures without demonstrated need.
 - Keep calendar OAuth tests independent of environment secrets by mocking `os.getenv` in the test scope; do not read token values or credentials in CI.
+- Defer a real Gradio import smoke test until Jarvis has a side-effect-free app factory, because module import currently initializes external integrations and starts the UI, which can access private local configuration.

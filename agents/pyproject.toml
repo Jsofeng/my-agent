@@ -21,6 +21,8 @@ ignore = ["UP031"] # Existing percent interpolation has wider format semantics; 
 "tests/edith/test_extraction.py" = ["S105"] # Deliberate synthetic scanner fixtures.
 "tests/edith/test_foundation.py" = ["S105"] # Deliberate synthetic scanner fixtures.
 "tests/edith/test_real_model.py" = ["S101", "S603"] # The test runs a fixed local Python snippet.
+"tests/edith/test_ci_guards.py" = ["S101", "S603", "S607"] # Guard assertions and a fixed git subcommand are intentional.
+"scripts/test_count_guard.py" = ["S202", "S603", "S607"] # Extracts a validated, read-only git archive into a temporary directory.
 # Dynamic SQL is assembled only from a count of `?` placeholders, never user values.
 "edith/context/context_manager.py" = ["S608"]
 "edith/context/entity_resolver.py" = ["S608"]

@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4 # major pin; see docs/ci/DECISIONS.md
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5 # major pin; see docs/ci/DECISIONS.md
         with:
           python-version: "3.11"
@@ -29,6 +31,11 @@ jobs:
         run: python -m pip install -r agents/requirements-dev.txt
       - name: Validate repository hygiene
         run: python agents/scripts/ci_guard.py
+      - name: Compare collected test count with base branch
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+        run: python agents/scripts/test_count_guard.py
       - name: Run local quality gates
         run: make -C agents check PYTHON=python
       - name: Validate workflow syntax
