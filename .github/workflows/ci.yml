@@ -41,7 +41,7 @@ jobs:
       - name: Validate workflow syntax with pinned actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/ci.yml .github/workflows/slow.yml .github/workflows/live-groq.yml .github/workflows/dependency-review.yml
       - name: Audit pinned dependencies
-        run: python -m pip_audit -r agents/requirements-dev.txt
+        run: python agents/scripts/run_pip_audit.py
       - name: Scan changes for secrets
         uses: gitleaks/gitleaks-action@v2 # major pin; see docs/ci/DECISIONS.md
         env:
