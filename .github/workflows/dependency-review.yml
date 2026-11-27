@@ -1,0 +1,26 @@
+name: Dependency review
+
+on:
+  pull_request:
+    paths:
+      - "agents/requirements*.txt"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: dependency-review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4 # major pin; see docs/ci/DECISIONS.md
+      - name: Review dependency changes for vulnerabilities and licenses
+        uses: actions/dependency-review-action@v5 # major pin; see docs/ci/DECISIONS.md
+        with:
+          fail-on-severity: moderate

@@ -14,3 +14,9 @@
 - Defer `pytest-randomly`; current tests pass without order-sensitive plugins and adding it would churn deterministic fixtures without demonstrated need.
 - Keep calendar OAuth tests independent of environment secrets by mocking `os.getenv` in the test scope; do not read token values or credentials in CI.
 - Defer a real Gradio import smoke test until Jarvis has a side-effect-free app factory, because module import currently initializes external integrations and starts the UI, which can access private local configuration.
+- Run MiniLM retrieval evaluation only after an explicit model download step, then set Hugging Face offline flags for all slow tests and evaluation commands.
+- Record the first Phase 4 held-out baseline as recall@3=0.70 and recall@5=0.70 over 20 fixed synthetic queries; allow at most a 0.05 absolute drop before failure.
+- Record warm 10k-memory context latency as 2.452 ms median and 3.092 ms p95 from 30 iterations; fail CI only when median latency exceeds twice that baseline.
+- Run real Groq validation only from `workflow_dispatch`, with one synthetic prompt and schema validation; missing secret exits cleanly and all output suppresses prompts, candidate content, and keys.
+- Run dependency review only when pinned requirements files change, because dependency diffs are the only relevant inputs and the fast audit already covers every PR.
+- Pin actionlint at v1.7.12 and invoke the official binary through Go in CI, because actionlint is a CLI tool rather than a GitHub Action.

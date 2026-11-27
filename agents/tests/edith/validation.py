@@ -6,6 +6,8 @@ All facts and queries below are synthetic evaluation fixtures.
 
 from __future__ import annotations
 
+import argparse
+import json
 import os
 import statistics
 import tempfile
@@ -128,6 +130,8 @@ HELD_OUT = [
     (19, "what endurance event is on the plan"),
     (2, "prefers receiving progress without an impromptu call"),
 ]
+
+BASELINE_PATH = Path(__file__).with_name("retrieval_baseline.json")
 
 
 class BenchmarkEmbedder(Embedder):
@@ -268,8 +272,59 @@ def run_performance(memory_count: int = 10000, repetitions: int = 30) -> dict:
             repo.close()
 
 
+def check_quality_baseline(metrics: dict, baseline: dict) -> None:
+    """Fail when held-out retrieval recall regresses beyond the recorded tolerance."""
+    retrieval = baseline["retrieval"]
+    tolerance = float(retrieval["allowed_drop"])
+    for metric in ("held_out_recall_at_3", "held_out_recall_at_5"):
+        if float(metrics[metric]) + tolerance < float(retrieval[metric]):
+            raise SystemExit(
+                f"{metric} fell below the recorded baseline by more than {tolerance:.3f}."
+            )
+
+
+def check_performance_baseline(metrics: dict, baseline: dict) -> None:
+    """Fail only when median retrieval latency is more than the allowed factor slower."""
+    performance = baseline["performance"]
+    limit = float(performance["warm_context_median_ms"]) * float(
+        performance["max_regression_factor"]
+    )
+    if float(metrics["warm_context_median_ms"]) > limit:
+        raise SystemExit(f"Warm retrieval median exceeded the {limit:.3f} ms regression limit.")
+
+
+def write_github_summary(title: str, metrics: dict) -> None:
+    """Append metric-only output to GitHub's job summary when running in Actions."""
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary_path:
+        return
+    with Path(summary_path).open("a", encoding="utf-8") as summary:
+        summary.write(f"## {title}\n\n```json\n")
+        summary.write(json.dumps(metrics, indent=2, sort_keys=True))
+        summary.write("\n```\n")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--quality", action="store_true", help="run retrieval recall evaluation")
+    parser.add_argument("--performance", action="store_true", help="run 10k retrieval benchmark")
+    parser.add_argument(
+        "--check-baseline", action="store_true", help="enforce committed thresholds"
+    )
+    arguments = parser.parse_args()
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-    print("retrieval_quality:", run_quality())
-    print("warm_performance:", run_performance())
+    run_both = not arguments.quality and not arguments.performance
+    if arguments.quality or run_both:
+        quality = run_quality()
+        print("retrieval_quality:", json.dumps(quality, sort_keys=True))
+        if arguments.check_baseline:
+            check_quality_baseline(quality, baseline)
+        write_github_summary("Held-out retrieval quality", quality)
+    if arguments.performance or run_both:
+        performance = run_performance()
+        print("warm_performance:", json.dumps(performance, sort_keys=True))
+        if arguments.check_baseline:
+            check_performance_baseline(performance, baseline)
+        write_github_summary("Warm retrieval performance", performance)
