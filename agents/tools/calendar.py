@@ -1,4 +1,5 @@
 """Google Calendar tools with OAuth kept behind private helpers."""
+
 import json
 import os
 import re
@@ -16,9 +17,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 _PENDING_DB = BASE_DIR / "calendar_pending.sqlite3"
 _PENDING_TTL = timedelta(minutes=15)
 _SCOPE = ["https://www.googleapis.com/auth/calendar.events"]
-_ALERT_MINUTES = {"at_event": 0, "5_min_before": 5, "10_min_before": 10,
-                  "15_min_before": 15, "30_min_before": 30, "1_hour_before": 60,
-                  "1_day_before": 1440}
+_ALERT_MINUTES = {
+    "at_event": 0,
+    "5_min_before": 5,
+    "10_min_before": 10,
+    "15_min_before": 15,
+    "30_min_before": 30,
+    "1_hour_before": 60,
+    "1_day_before": 1440,
+}
 
 
 class CalendarSetupError(RuntimeError):
@@ -32,11 +39,11 @@ def _config_path(env_name, default):
 
 
 def _service():
-    
+
     try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
-      
+
         from googleapiclient.discovery import build
     except ImportError as exc:
         raise CalendarSetupError(
@@ -55,7 +62,9 @@ def _service():
 
         if not credentials.valid:
             if not credentials.refresh_token:
-                raise CalendarSetupError("Token has no refresh token. Re-authenticate locally and update GOOGLE_TOKEN_JSON.")
+                raise CalendarSetupError(
+                    "Token has no refresh token. Re-authenticate locally and update GOOGLE_TOKEN_JSON."
+                )
             credentials.refresh(Request())  # kept in memory only
 
         return build("calendar", "v3", credentials=credentials, cache_discovery=False)
@@ -66,7 +75,8 @@ def _service():
         raise CalendarSetupError(
             "Google Calendar authentication failed. Check the local OAuth configuration and authenticate again."
         ) from exc
-    
+
+
 # def _service():
 #     """Load credentials only during a user-requested calendar operation."""
 #     client_secret = _config_path("GOOGLE_CLIENT_SECRET_FILE", "credentials.json")
@@ -120,15 +130,21 @@ def _parse_time(value, tz_name=None):
         try:
             zone = ZoneInfo(tz_name)
         except ZoneInfoNotFoundError as exc:
-            raise ValueError("Unknown timezone. Use an IANA timezone such as America/Toronto.") from exc
+            raise ValueError(
+                "Unknown timezone. Use an IANA timezone such as America/Toronto."
+            ) from exc
         candidate0 = parsed.replace(tzinfo=zone, fold=0)
         candidate1 = parsed.replace(tzinfo=zone, fold=1)
         valid0 = candidate0.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) == parsed
         valid1 = candidate1.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) == parsed
         if not valid0 and not valid1:
-            raise ValueError("That local time does not exist because of a daylight-saving time change.")
+            raise ValueError(
+                "That local time does not exist because of a daylight-saving time change."
+            )
         if valid0 and valid1 and candidate0.utcoffset() != candidate1.utcoffset():
-            raise ValueError("That local time is ambiguous because of a daylight-saving time change; provide an ISO UTC offset.")
+            raise ValueError(
+                "That local time is ambiguous because of a daylight-saving time change; provide an ISO UTC offset."
+            )
         parsed = candidate0 if valid0 else candidate1
     return parsed
 
@@ -154,7 +170,8 @@ def _event_body(title, description, start, end, tz_name, alert, location="", rec
     if start_dt <= datetime.now(target_zone):
         raise ValueError("Start time must be in the future.")
     body = {
-        "summary": title.strip(), "description": description or "",
+        "summary": title.strip(),
+        "description": description or "",
         "start": {"dateTime": start_dt.isoformat(), "timeZone": tz_name},
         "end": {"dateTime": end_dt.isoformat(), "timeZone": tz_name},
     }
@@ -163,7 +180,10 @@ def _event_body(title, description, start, end, tz_name, alert, location="", rec
     if recurrence:
         if not isinstance(recurrence, str) or not recurrence.startswith("RRULE:"):
             raise ValueError("Recurrence must be a Google Calendar rule beginning with RRULE:.")
-        if not re.fullmatch(r"RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,-]+)*", recurrence):
+        if not re.fullmatch(
+            r"RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,-]+)*",
+            recurrence,
+        ):
             raise ValueError("Invalid recurrence rule.")
         body["recurrence"] = [recurrence]
     if alert is None:
@@ -171,18 +191,21 @@ def _event_body(title, description, start, end, tz_name, alert, location="", rec
     if alert == "None":
         body["reminders"] = {"useDefault": True}
     elif alert in _ALERT_MINUTES:
-        body["reminders"] = {"useDefault": False, "overrides": [
-            {"method": "popup", "minutes": _ALERT_MINUTES[alert]}]}
+        body["reminders"] = {
+            "useDefault": False,
+            "overrides": [{"method": "popup", "minutes": _ALERT_MINUTES[alert]}],
+        }
     else:
-        raise ValueError("Unsupported alert. Use at_event, 5_min_before, 10_min_before, 15_min_before, 30_min_before, 1_hour_before, 1_day_before, or None.")
+        raise ValueError(
+            "Unsupported alert. Use at_event, 5_min_before, 10_min_before, 15_min_before, 30_min_before, 1_hour_before, 1_day_before, or None."
+        )
     return body, start_dt, end_dt
 
 
 def _format_event(event):
     start = event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
     end = event.get("end", {}).get("dateTime", event.get("end", {}).get("date", "?"))
-    return (f"{event.get('summary', '(untitled)')} | {start} – {end}"
-            f" | ID: {event.get('id', '?')}")
+    return f"{event.get('summary', '(untitled)')} | {start} – {end} | ID: {event.get('id', '?')}"
 
 
 @contextmanager
@@ -204,20 +227,32 @@ def _pending_connect():
 def _stage(action, event_id, changes, etag):
     operation_id = str(uuid.uuid4())
     with _pending_connect() as db:
-        db.execute("INSERT INTO pending VALUES (?, ?, ?, ?, ?, ?, 'pending')", (
-            operation_id, action, event_id, json.dumps(changes), etag,
-            datetime.now(timezone.utc).isoformat()))
-    return (f"Proposed calendar {action} for event {event_id}: {json.dumps(changes, ensure_ascii=False)}\n"
-            f"No change has been made. Reply `calendar confirm {operation_id}` to apply, "
-            f"or `calendar reject {operation_id}` to cancel. This request expires in 15 minutes.")
+        db.execute(
+            "INSERT INTO pending VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+            (
+                operation_id,
+                action,
+                event_id,
+                json.dumps(changes),
+                etag,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+    return (
+        f"Proposed calendar {action} for event {event_id}: {json.dumps(changes, ensure_ascii=False)}\n"
+        f"No change has been made. Reply `calendar confirm {operation_id}` to apply, "
+        f"or `calendar reject {operation_id}` to cancel. This request expires in 15 minutes."
+    )
 
 
 def _apply_pending(operation_id, confirm):
     now = datetime.now(timezone.utc)
     with _pending_connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT action,event_id,changes,etag,created,status FROM pending WHERE id=?",
-                         (operation_id,)).fetchone()
+        row = db.execute(
+            "SELECT action,event_id,changes,etag,created,status FROM pending WHERE id=?",
+            (operation_id,),
+        ).fetchone()
         if not row or row[5] != "pending":
             return "Calendar confirmation is invalid, expired, or already handled."
         action, event_id, changes_json, etag, created, _ = row
@@ -244,8 +279,9 @@ def _apply_pending(operation_id, confirm):
             changes = json.loads(changes_json)
             # Preserve all untouched fields, including location and attendee data.
             current.update(changes)
-            result = _format_event(resource.update(calendarId="primary", eventId=event_id,
-                                                    body=current).execute())
+            result = _format_event(
+                resource.update(calendarId="primary", eventId=event_id, body=current).execute()
+            )
         with _pending_connect() as db:
             db.execute("UPDATE pending SET status='applied' WHERE id=?", (operation_id,))
         return result
@@ -266,9 +302,15 @@ def reject_pending(operation_id):
 
 
 @tool
-def create_reminder(title: str, description: str, start_time: str, duration_minutes: int,
-                    timezone: str = "America/Toronto", alert: str | None = None,
-                    recurrence: str | None = None) -> str:
+def create_reminder(
+    title: str,
+    description: str,
+    start_time: str,
+    duration_minutes: int,
+    timezone: str = "America/Toronto",
+    alert: str | None = None,
+    recurrence: str | None = None,
+) -> str:
     """Create a calendar reminder, optionally recurring with a native RRULE.
 
     Args:
@@ -284,15 +326,29 @@ def create_reminder(title: str, description: str, start_time: str, duration_minu
         raise ValueError("Duration must be a positive number of minutes no greater than one week.")
     start_dt = _parse_time(start_time, timezone)
     end_dt = start_dt + timedelta(minutes=duration_minutes)
-    body, start_dt, _ = _event_body(title, description, start_dt.isoformat(), end_dt.isoformat(),
-                                    timezone, alert, recurrence=recurrence)
+    body, start_dt, _ = _event_body(
+        title,
+        description,
+        start_dt.isoformat(),
+        end_dt.isoformat(),
+        timezone,
+        alert,
+        recurrence=recurrence,
+    )
     event = _service().events().insert(calendarId="primary", body=body).execute()
     return f"Reminder created: {event.get('summary')} on {start_dt.strftime('%Y-%m-%d %H:%M %Z')} (ID: {event.get('id')})."
 
 
 @tool
-def create_event(title: str, description: str, start_time: str, end_time: str,
-                 timezone: str = "America/Toronto", location: str = "", alert: str | None = None) -> str:
+def create_event(
+    title: str,
+    description: str,
+    start_time: str,
+    end_time: str,
+    timezone: str = "America/Toronto",
+    location: str = "",
+    alert: str | None = None,
+) -> str:
     """Schedule an event with a local timezone and optional location.
 
     Args:
@@ -304,7 +360,9 @@ def create_event(title: str, description: str, start_time: str, end_time: str,
         location: Optional location.
         alert: Supported reminder alert or None for a 15-minute alert.
     """
-    body, start_dt, _ = _event_body(title, description, start_time, end_time, timezone, alert, location)
+    body, start_dt, _ = _event_body(
+        title, description, start_time, end_time, timezone, alert, location
+    )
     event = _service().events().insert(calendarId="primary", body=body).execute()
     return f"Event created: {_format_event(event)}"
 
@@ -319,10 +377,25 @@ def get_upcoming_events(days: int = 7) -> str:
     if not isinstance(days, int) or not 1 <= days <= 90:
         raise ValueError("days must be between 1 and 90.")
     now = datetime.now(timezone.utc)
-    items = _service().events().list(calendarId="primary", timeMin=now.isoformat(),
-        timeMax=(now + timedelta(days=days)).isoformat(), singleEvents=True,
-        orderBy="startTime", maxResults=250).execute().get("items", [])
-    return "\n".join(_format_event(item) for item in items) if items else f"No upcoming events in the next {days} days."
+    items = (
+        _service()
+        .events()
+        .list(
+            calendarId="primary",
+            timeMin=now.isoformat(),
+            timeMax=(now + timedelta(days=days)).isoformat(),
+            singleEvents=True,
+            orderBy="startTime",
+            maxResults=250,
+        )
+        .execute()
+        .get("items", [])
+    )
+    return (
+        "\n".join(_format_event(item) for item in items)
+        if items
+        else f"No upcoming events in the next {days} days."
+    )
 
 
 @tool
@@ -334,10 +407,25 @@ def check_availability(start_time: str, end_time: str) -> str:
         end_time: ISO date/time after start.
     """
     start, end = _validate_range(start_time, end_time)
-    items = _service().events().list(calendarId="primary", timeMin=start.astimezone(timezone.utc).isoformat(),
-        timeMax=end.astimezone(timezone.utc).isoformat(), singleEvents=True, orderBy="startTime",
-        maxResults=100).execute().get("items", [])
-    return "Available: no overlapping events." if not items else "Busy during this period:\n" + "\n".join(_format_event(item) for item in items)
+    items = (
+        _service()
+        .events()
+        .list(
+            calendarId="primary",
+            timeMin=start.astimezone(timezone.utc).isoformat(),
+            timeMax=end.astimezone(timezone.utc).isoformat(),
+            singleEvents=True,
+            orderBy="startTime",
+            maxResults=100,
+        )
+        .execute()
+        .get("items", [])
+    )
+    return (
+        "Available: no overlapping events."
+        if not items
+        else "Busy during this period:\n" + "\n".join(_format_event(item) for item in items)
+    )
 
 
 @tool
@@ -348,12 +436,23 @@ def delete_event(event_id: str) -> str:
         event_id: Google Calendar event ID.
     """
     event = _service().events().get(calendarId="primary", eventId=event_id).execute()
-    return _stage("delete", event_id, {"title": event.get("summary", "(untitled)")}, event.get("etag"))
+    return _stage(
+        "delete",
+        event_id,
+        {"title": event.get("summary", "(untitled)")},
+        event.get("etag"),
+    )
 
 
 @tool
-def update_event(event_id: str, title: str = "", start_time: str = "", end_time: str = "",
-                 description: str = "", alert: str | None = None) -> str:
+def update_event(
+    event_id: str,
+    title: str = "",
+    start_time: str = "",
+    end_time: str = "",
+    description: str = "",
+    alert: str | None = None,
+) -> str:
     """Prepare an event update; omitted values remain unchanged, and user confirmation is required.
 
     Args:
@@ -378,13 +477,24 @@ def update_event(event_id: str, title: str = "", start_time: str = "", end_time:
         new_start, new_end = _validate_range(start_time, end_time, tz_name)
         if new_start <= datetime.now(new_start.tzinfo):
             raise ValueError("Start time must be in the future.")
-        changes["start"] = {"dateTime": new_start.isoformat(), "timeZone": tz_name} if tz_name else {"dateTime": new_start.isoformat()}
-        changes["end"] = {"dateTime": new_end.isoformat(), "timeZone": tz_name} if tz_name else {"dateTime": new_end.isoformat()}
+        changes["start"] = (
+            {"dateTime": new_start.isoformat(), "timeZone": tz_name}
+            if tz_name
+            else {"dateTime": new_start.isoformat()}
+        )
+        changes["end"] = (
+            {"dateTime": new_end.isoformat(), "timeZone": tz_name}
+            if tz_name
+            else {"dateTime": new_end.isoformat()}
+        )
     if alert is not None:
         if alert == "None":
             changes["reminders"] = {"useDefault": True}
         elif alert in _ALERT_MINUTES:
-            changes["reminders"] = {"useDefault": False, "overrides": [{"method": "popup", "minutes": _ALERT_MINUTES[alert]}]}
+            changes["reminders"] = {
+                "useDefault": False,
+                "overrides": [{"method": "popup", "minutes": _ALERT_MINUTES[alert]}],
+            }
         else:
             raise ValueError("Unsupported alert value.")
     if not changes:
@@ -405,7 +515,23 @@ def search_events(query: str, days: int = 90) -> str:
     if not isinstance(days, int) or not 1 <= days <= 365:
         raise ValueError("days must be between 1 and 365.")
     now = datetime.now(timezone.utc)
-    items = _service().events().list(calendarId="primary", timeMin=now.isoformat(),
-        timeMax=(now + timedelta(days=days)).isoformat(), singleEvents=True,
-        orderBy="startTime", q=query.strip(), maxResults=100).execute().get("items", [])
-    return "\n".join(_format_event(item) for item in items) if items else f"No matching events found for {query!r}."
+    items = (
+        _service()
+        .events()
+        .list(
+            calendarId="primary",
+            timeMin=now.isoformat(),
+            timeMax=(now + timedelta(days=days)).isoformat(),
+            singleEvents=True,
+            orderBy="startTime",
+            q=query.strip(),
+            maxResults=100,
+        )
+        .execute()
+        .get("items", [])
+    )
+    return (
+        "\n".join(_format_event(item) for item in items)
+        if items
+        else f"No matching events found for {query!r}."
+    )

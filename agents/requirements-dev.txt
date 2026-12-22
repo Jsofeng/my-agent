@@ -1,0 +1,14 @@
+# CI and local quality tools. Application and Edith dependencies stay in their own files.
+-r requirements-edith.txt
+smolagents==1.26.0
+google-api-python-client==2.202.0
+google-auth==2.63.1
+google-auth-oauthlib==1.5.0
+ruff==0.17.6
+mypy==2.4.1
+pytest-cov==7.1.0
+pytest-socket==0.8.1
+pytest-timeout==2.4.0
+pre-commit==4.7.0
+pip-audit==2.10.1
+diff-cover==11.0.4

@@ -4,23 +4,24 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Optional, Protocol, Sequence
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from pydantic import TypeAdapter, ValidationError
 
 from ..config import EdithConfig, config
 from ..db.repository import MemoryRepository
-from ..models import MemoryInput
 from ..layers.short_term import RollingSummaryService
+from ..models import MemoryInput
 from ..time_utils import normalize_utc_timestamp
+from ..updating.conflicts import LLMConflictAdjudicator, SemanticConflictService
+from ..vector.sync import VectorSynchronizer
 from .prefilter import filter_messages
 from .prompts import SYSTEM_PROMPT, build_extraction_prompt, build_repair_prompt
-from .schemas import ExtractedMemory
+from .schemas import ExtractedEntity, ExtractedMemory
 from .secrets import scan_secrets
 from .sensitivity import sensitive_categories
-from ..updating.conflicts import LLMConflictAdjudicator, SemanticConflictService
-
 
 logger = logging.getLogger(__name__)
 _BATCH_ADAPTER = TypeAdapter(list[ExtractedMemory])
@@ -34,16 +35,20 @@ class LLMClient(Protocol):
 class SmolagentsLLMClient:
     """Use the existing smolagents model abstraction with deterministic temperature."""
 
-    def __init__(self, model):
+    def __init__(self, model: Any) -> None:
         self.model = model
 
     def complete(self, system_prompt: str, user_prompt: str, temperature: float = 0.0) -> str:
         from smolagents import ChatMessage
         from smolagents.models import MessageRole
+
         result = self.model.generate(
-            [ChatMessage(role=MessageRole.SYSTEM, content=system_prompt),
-             ChatMessage(role=MessageRole.USER, content=user_prompt)],
-            stop_sequences=[], temperature=temperature,
+            [
+                ChatMessage(role=MessageRole.SYSTEM, content=system_prompt),
+                ChatMessage(role=MessageRole.USER, content=user_prompt),
+            ],
+            stop_sequences=[],
+            temperature=temperature,
         )
         if not isinstance(result.content, str):
             raise ValueError("extraction model returned non-text output")
@@ -51,20 +56,28 @@ class SmolagentsLLMClient:
 
 
 class ExtractionService:
-    def __init__(self, repository: MemoryRepository, llm: LLMClient,
-                 settings: EdithConfig = config, clock=None, synchronizer=None):
+    def __init__(
+        self,
+        repository: MemoryRepository,
+        llm: LLMClient,
+        settings: EdithConfig = config,
+        clock: Callable[[], datetime] | None = None,
+        synchronizer: VectorSynchronizer | None = None,
+    ) -> None:
         self.repository = repository
         self.llm = llm
         self.settings = settings
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.clock = clock or (lambda: datetime.now(UTC))
         self.synchronizer = synchronizer
         self.rolling_summary = RollingSummaryService(repository, llm, settings)
         self.conflicts = SemanticConflictService(
-            repository, LLMConflictAdjudicator(llm), synchronizer, settings.dup_threshold)
+            repository, LLMConflictAdjudicator(llm), synchronizer, settings.dup_threshold
+        )
 
     def process_conversation(self, conversation_id: int) -> dict[str, int]:
         messages = self.repository.unextracted_messages(
-            conversation_id, batch_user_messages=self.settings.extraction_batch_messages)
+            conversation_id, batch_user_messages=self.settings.extraction_batch_messages
+        )
         if not messages:
             return {"processed": 0, "saved": 0, "pending": 0, "skipped": 0}
         user_messages = [row for row in messages if row["role"] == "user"]
@@ -94,11 +107,17 @@ class ExtractionService:
             try:
                 self.rolling_summary.maintain(conversation_id)
             except Exception as summary_error:
-                logger.error("Rolling summary failed (conversation_id=%d,error_type=%s)",
-                             conversation_id, type(summary_error).__name__)
+                logger.error(
+                    "Rolling summary failed (conversation_id=%d,error_type=%s)",
+                    conversation_id,
+                    type(summary_error).__name__,
+                )
         except Exception as exc:
-            logger.error("Extraction attempt failed (conversation_id=%d,error_type=%s)",
-                         conversation_id, type(exc).__name__)
+            logger.error(
+                "Extraction attempt failed (conversation_id=%d,error_type=%s)",
+                conversation_id,
+                type(exc).__name__,
+            )
             raise
         return {"processed": len(messages), "saved": saved, "pending": pending, "skipped": skipped}
 
@@ -111,7 +130,9 @@ class ExtractionService:
             try:
                 return self._parse(repaired)
             except (ValueError, ValidationError, json.JSONDecodeError):
-                logger.error("Extraction output rejected after repair (message_count=%d)", len(messages))
+                logger.error(
+                    "Extraction output rejected after repair (message_count=%d)", len(messages)
+                )
                 return []
 
     @staticmethod
@@ -126,12 +147,16 @@ class ExtractionService:
         data = json.loads(text.strip())
         return _BATCH_ADAPTER.validate_python(data)
 
-    def _store_candidate(self, candidate: ExtractedMemory, conversation_id: int,
-                         messages: Sequence[dict]) -> str:
+    def _store_candidate(
+        self, candidate: ExtractedMemory, conversation_id: int, messages: Sequence[dict[str, Any]]
+    ) -> str:
         # Automatic extraction may never promote a model-supplied confirmation.
         if candidate.provenance == "user_confirmed":
             return "skipped"
-        if candidate.importance < self.settings.min_importance or candidate.confidence < self.settings.min_confidence:
+        if (
+            candidate.importance < self.settings.min_importance
+            or candidate.confidence < self.settings.min_confidence
+        ):
             return "skipped"
         candidate_fields = [candidate.content, candidate.subject or "", candidate.predicate or ""]
         for entity in candidate.entities:
@@ -146,14 +171,20 @@ class ExtractionService:
         if categories:
             encoded_candidate = candidate.model_dump()
             encoded_candidate["occurred_at"] = normalize_utc_timestamp(
-                candidate.occurred_at, self.settings.user_timezone)
+                candidate.occurred_at, self.settings.user_timezone
+            )
             encoded_candidate["source_message_ids"] = [
-                int(row["id"]) for row in messages if row["role"] == "user"]
-            existing_pending = self.repository.connections.get().execute(
-                "SELECT id FROM pending_confirmations WHERE conversation_id=? "
-                "AND status IN ('pending','asked') AND candidate_json=? LIMIT 1",
-                (conversation_id, json.dumps(encoded_candidate, ensure_ascii=False)),
-            ).fetchone()
+                int(row["id"]) for row in messages if row["role"] == "user"
+            ]
+            existing_pending = (
+                self.repository.connections.get()
+                .execute(
+                    "SELECT id FROM pending_confirmations WHERE conversation_id=? "
+                    "AND status IN ('pending','asked') AND candidate_json=? LIMIT 1",
+                    (conversation_id, json.dumps(encoded_candidate, ensure_ascii=False)),
+                )
+                .fetchone()
+            )
             if existing_pending:
                 return "pending"
             self.repository.add_pending_confirmation(
@@ -166,9 +197,13 @@ class ExtractionService:
             return "pending"
         source_message_ids = [int(row["id"]) for row in messages if row["role"] == "user"]
         item = MemoryInput(
-            layer=candidate.layer, kind=candidate.kind, content=candidate.content,
-            subject=candidate.subject, predicate=candidate.predicate,
-            importance=candidate.importance, confidence=candidate.confidence,
+            layer=candidate.layer,
+            kind=candidate.kind,
+            content=candidate.content,
+            subject=candidate.subject,
+            predicate=candidate.predicate,
+            importance=candidate.importance,
+            confidence=candidate.confidence,
             provenance=candidate.provenance,
             occurred_at=normalize_utc_timestamp(candidate.occurred_at, self.settings.user_timezone),
             source_conversation_id=conversation_id,
@@ -178,12 +213,21 @@ class ExtractionService:
         if relation == "pending":
             return "pending"
         if memory_id is not None:
-            self._link_entities(memory_id, candidate.entities, conversation_id,
-                                source_message_ids[-1] if source_message_ids else None)
+            self._link_entities(
+                memory_id,
+                candidate.entities,
+                conversation_id,
+                source_message_ids[-1] if source_message_ids else None,
+            )
         return "saved" if relation != "pending" else "skipped"
 
-    def _link_entities(self, memory_id: int, entities, conversation_id: int,
-                       message_id: Optional[int]) -> None:
+    def _link_entities(
+        self,
+        memory_id: int,
+        entities: Sequence[ExtractedEntity],
+        conversation_id: int,
+        message_id: int | None,
+    ) -> None:
         for entity in entities:
             entity_id = self.repository.add_entity(entity.name, entity.type)
             self.repository.link_entity(memory_id, entity_id)

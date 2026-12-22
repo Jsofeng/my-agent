@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class EdithConfig:
     shutdown_flush_timeout_seconds: float = 10.0
 
     @classmethod
-    def from_env(cls) -> "EdithConfig":
+    def from_env(cls) -> EdithConfig:
         """Load settings from EDITH_* environment variables."""
         defaults = cls()
         values: dict[str, object] = {}
@@ -64,7 +65,9 @@ class EdithConfig:
                 values[name] = float(raw)
             else:
                 values[name] = raw
-        return cls(**values)
+        # Environment parsing is keyed by dataclass field name; the value type is
+        # selected from each field's declared default above.
+        return cls(**cast(dict[str, Any], values))
 
 
 config = EdithConfig.from_env()

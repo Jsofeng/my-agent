@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sqlite3
 
-
 MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS conversations (
@@ -105,4 +104,6 @@ def apply_migrations(connection: sqlite3.Connection) -> None:
     for target, sql in enumerate(MIGRATIONS, start=1):
         if target <= version:
             continue
-        connection.executescript("BEGIN IMMEDIATE;\n" + sql + f"\nUPDATE schema_version SET version={target};\nCOMMIT;")
+        connection.executescript(
+            "BEGIN IMMEDIATE;\n" + sql + f"\nUPDATE schema_version SET version={target};\nCOMMIT;"
+        )

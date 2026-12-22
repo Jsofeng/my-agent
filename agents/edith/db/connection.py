@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Union
 
 
 class ConnectionManager:
-    def __init__(self, path: Union[Path, str], busy_timeout_ms: int = 5000):
+    def __init__(self, path: Path | str, busy_timeout_ms: int = 5000) -> None:
         self.path = Path(path)
         self.busy_timeout_ms = busy_timeout_ms
         self._local = threading.local()
@@ -22,8 +22,10 @@ class ConnectionManager:
         if connection is None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             connection = sqlite3.connect(
-                str(self.path), timeout=self.busy_timeout_ms / 1000,
-                check_same_thread=False, isolation_level="DEFERRED",
+                str(self.path),
+                timeout=self.busy_timeout_ms / 1000,
+                check_same_thread=False,
+                isolation_level="DEFERRED",
             )
             connection.row_factory = sqlite3.Row
             connection.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)}")
@@ -48,9 +50,7 @@ class ConnectionManager:
         # Call only after application workers have stopped.
         with self._all_lock:
             for connection in self._connections:
-                try:
+                with contextlib.suppress(sqlite3.Error):
                     connection.close()
-                except sqlite3.Error:
-                    pass
             self._connections.clear()
         self._local.connection = None

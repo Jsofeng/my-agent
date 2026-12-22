@@ -13,7 +13,6 @@ from edith.context.entity_resolver import EntityResolver
 from edith.db import MemoryRepository
 from edith.embeddings.base import Embedder
 from edith.extraction.extractor import ExtractionService
-from edith.models import MemoryInput
 from edith.vector import FaissVectorStore, VectorSynchronizer
 
 
@@ -27,14 +26,22 @@ class AcceptanceEmbedder(Embedder):
 
 class AcceptanceLLM:
     def complete(self, system_prompt, user_prompt, temperature=0.0):
-        return json.dumps([{
-            "layer": "episodic", "kind": "event",
-            "content": "Synthetic fixture: applying for a Software Engineering internship at Snowflake",
-            "subject": "user", "predicate": "application",
-            "entities": [{"name": "Snowflake", "type": "company"}],
-            "importance": 0.8, "confidence": 0.9,
-            "occurred_at": "2026-03-02T00:00:00Z", "provenance": "user_stated",
-        }])
+        return json.dumps(
+            [
+                {
+                    "layer": "episodic",
+                    "kind": "event",
+                    "content": "Synthetic fixture: applying for a Software Engineering internship at Snowflake",
+                    "subject": "user",
+                    "predicate": "application",
+                    "entities": [{"name": "Snowflake", "type": "company"}],
+                    "importance": 0.8,
+                    "confidence": 0.9,
+                    "occurred_at": "2026-03-02T00:00:00Z",
+                    "provenance": "user_stated",
+                }
+            ]
+        )
 
 
 class AcceptanceTests(unittest.TestCase):
@@ -44,8 +51,11 @@ class AcceptanceTests(unittest.TestCase):
             settings = EdithConfig(database_path=root / "edith.db", index_path=root / "edith.faiss")
             repo = MemoryRepository(settings.database_path)
             conversation_id = repo.create_conversation()
-            repo.add_message(conversation_id, "user",
-                             "I'm applying for a Software Engineering internship at Snowflake.")
+            repo.add_message(
+                conversation_id,
+                "user",
+                "I'm applying for a Software Engineering internship at Snowflake.",
+            )
             embedder = AcceptanceEmbedder()
             sync = VectorSynchronizer(repo, embedder, FaissVectorStore(3), settings.index_path)
             extraction = ExtractionService(repo, AcceptanceLLM(), settings, synchronizer=sync)
@@ -57,17 +67,20 @@ class AcceptanceTests(unittest.TestCase):
             restarted_repo = MemoryRepository(settings.database_path)
             self.addCleanup(restarted_repo.close)
             restarted_sync = VectorSynchronizer(
-                restarted_repo, AcceptanceEmbedder(), FaissVectorStore(3), settings.index_path)
+                restarted_repo, AcceptanceEmbedder(), FaissVectorStore(3), settings.index_path
+            )
             report = restarted_sync.reconcile()
             self.assertTrue(report["rebuilt"])
             self.assertTrue(restarted_sync.verify_integrity()["ok"])
             next_conversation = restarted_repo.create_conversation()
             resolver = EntityResolver(restarted_repo, restarted_sync, settings)
-            resolution = resolver.resolve("I have an interview coming up. Help me prepare.",
-                                          next_conversation)
+            resolution = resolver.resolve(
+                "I have an interview coming up. Help me prepare.", next_conversation
+            )
             self.assertEqual(resolution.status, "resolved")
             context = ContextManager(restarted_repo, restarted_sync, settings=settings).build(
-                "I have an interview coming up. Help me prepare.", next_conversation, resolution)
+                "I have an interview coming up. Help me prepare.", next_conversation, resolution
+            )
             self.assertIn("Snowflake", context)
             self.assertIn("Software Engineering internship", context)
             self.assertNotIn("interviewer", context.lower())

@@ -17,16 +17,30 @@ class InspectorTests(unittest.TestCase):
         self.addCleanup(self.repo.close)
 
     def test_filter_browse_history_and_fresh_json_export(self):
-        original_id = self.repo.create_memory(MemoryInput(
-            layer="semantic", kind="preference", content="Likes a quiet workspace",
-            subject="user", predicate="workspace"))
+        original_id = self.repo.create_memory(
+            MemoryInput(
+                layer="semantic",
+                kind="preference",
+                content="Likes a quiet workspace",
+                subject="user",
+                predicate="workspace",
+            )
+        )
         entity_id = self.repo.add_entity("FictionalProject", "project", ["Project Alias"])
         self.repo.link_entity(original_id, entity_id)
-        updated_id = self.repo.supersede_memory(original_id, MemoryInput(
-            layer="semantic", kind="preference", content="Prefers a quiet workspace",
-            subject="user", predicate="workspace"))
-        active = browse_memories(self.repo, layer="semantic", kind="preference",
-                                 entity="Project Alias", status="active")
+        updated_id = self.repo.supersede_memory(
+            original_id,
+            MemoryInput(
+                layer="semantic",
+                kind="preference",
+                content="Prefers a quiet workspace",
+                subject="user",
+                predicate="workspace",
+            ),
+        )
+        active = browse_memories(
+            self.repo, layer="semantic", kind="preference", entity="Project Alias", status="active"
+        )
         self.assertEqual([row["id"] for row in active], [updated_id])
         self.assertNotIn("embedding", active[0])
         history = memory_history(self.repo, updated_id)

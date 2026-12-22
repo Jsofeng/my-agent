@@ -13,11 +13,13 @@ FUNCTIONS THAT START WITH AN "_" ARE REPRESENTED AS INTERNAL HELPERS
 AGENTS SHOULD NOT CALL THESE FUNCTION
 
 """
-def _session():
-    """ API Request Handler -> This creates a reusable HTTP session.
 
-        Returns:
-            session
+
+def _session():
+    """API Request Handler -> This creates a reusable HTTP session.
+
+    Returns:
+        session
     """
 
     session = requests.Session()
@@ -50,9 +52,8 @@ def _date(value):
     return str(value)
 
 
-
 def _safe_info(ticker):
-    """ Retrieves general information about the stock
+    """Retrieves general information about the stock
 
     Returns:
         {
@@ -68,10 +69,10 @@ def _safe_info(ticker):
 
 
 def _chart(symbol, rng="5d"):
-    """ Shows the historical price chart of the symbol
+    """Shows the historical price chart of the symbol
 
-        Returns:
-            result: price chart for a specific period
+    Returns:
+        result: price chart for a specific period
 
     """
 
@@ -83,51 +84,57 @@ def _chart(symbol, rng="5d"):
         payload = response.json()
     except Exception:
         return None
-    
+
     results = (payload.get("chart") or {}).get("result") or []
     return results[0] if results else None
 
 
 def _price_block(symbol):
-    """ This function turns chart data into a readable stock-price summary.
+    """This function turns chart data into a readable stock-price summary.
 
 
-        DESCRIPTION:
+    DESCRIPTION:
 
-        meta.get extracts the following potential metadata from the chart
-        * Company name
-        * Exchange
-        * Currency
-        * Current price
-        * Day’s high and low
-        * Previous close
-        * Trading volume
-        * 52-week high and low
+    meta.get extracts the following potential metadata from the chart
+    * Company name
+    * Exchange
+    * Currency
+    * Current price
+    * Day’s high and low
+    * Previous close
+    * Trading volume
+    * 52-week high and low
     """
 
     symbol = symbol.strip().upper()
     data = _chart(symbol, "5d")
-   
+
     if not data:
         return f"Price data for {symbol} is unavailable."
-   
+
     meta = data.get("meta") or {}
     lines = []
     name = meta.get("longName") or meta.get("shortName") or symbol
-   
+
     lines.append(f"Price and info for {name} ({symbol}):")
-    lines.append(f"Exchange: {meta.get('exchangeName', 'N/A')}  |  Currency: {meta.get('currency', 'N/A')}")
+    lines.append(
+        f"Exchange: {meta.get('exchangeName', 'N/A')}  |  Currency: {meta.get('currency', 'N/A')}"
+    )
     lines.append(f"Current price: {_money(meta.get('regularMarketPrice'))}")
-    lines.append(f"Day range: {_money(meta.get('regularMarketDayLow'))} - {_money(meta.get('regularMarketDayHigh'))}")
+    lines.append(
+        f"Day range: {_money(meta.get('regularMarketDayLow'))} - {_money(meta.get('regularMarketDayHigh'))}"
+    )
     lines.append(f"Previous close: {_money(meta.get('chartPreviousClose'))}")
     lines.append(f"Regular market volume: {_money(meta.get('regularMarketVolume'))}")
-    lines.append(f"52-week range: {_money(meta.get('fiftyTwoWeekLow'))} - {_money(meta.get('fiftyTwoWeekHigh'))}")
-   
+    lines.append(
+        f"52-week range: {_money(meta.get('fiftyTwoWeekLow'))} - {_money(meta.get('fiftyTwoWeekHigh'))}"
+    )
+
     change = meta.get("regularMarketChangePercent")
-   
+
     if change is not None:
         lines.append(f"Daily change: {change:.2f}%")
-    
+
     """
     Extracting historical prices then formats the most recent five sessions.
     """
@@ -137,22 +144,22 @@ def _price_block(symbol):
     closes = quote.get("close") or []
     volumes = quote.get("volume") or []
     sessions = list(zip(timestamps, closes, volumes))[-5:]
-   
+
     if sessions:
         lines.append("Recent sessions:")
-   
+
         for timestamp, close, volume in sessions:
             date = datetime.utcfromtimestamp(timestamp).strftime("%Y-%m-%d") if timestamp else "N/A"
             lines.append(f"  {date}: close {_money(close)}, volume {_money(volume)}")
-   
+
     return "\n".join(lines)
 
 
 def _news_items(query, count=5):
-    """ Retrieves recent financial news from Yahoo Finance.
+    """Retrieves recent financial news from Yahoo Finance.
 
-        Returns:
-            joined news lines
+    Returns:
+        joined news lines
     """
 
     url = "https://query2.finance.yahoo.com/v1/finance/search"
@@ -168,23 +175,21 @@ def _news_items(query, count=5):
         payload = response.json()
     except Exception:
         return "No recent news found."
-    
+
     news = payload.get("news") or []
 
     if not news:
         return "No recent news found."
-    
+
     lines = []
-    
+
     for item in news[:count]:
         title = item.get("title", "Untitled")
         publisher = item.get("publisher", "Unknown")
         link = item.get("link", "")
         timestamp = item.get("providerPublishTime")
         date = (
-            datetime.utcfromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M UTC")
-            if timestamp
-            else ""
+            datetime.utcfromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M UTC") if timestamp else ""
         )
         lines.append(f"- {date} | {title} ({publisher})\n  {link}")
 
@@ -207,17 +212,16 @@ def _calendar_block(ticker):
     stock = _ticker(symbol)
     blocks = []
     calendar = None
-    
+
     try:
         calendar = stock.calendar
     except Exception:
         calendar = None
-    
+
     if isinstance(calendar, dict) and calendar:
         blocks.append(f"Earnings/events calendar for {symbol}:")
-    
+
         for key, value in calendar.items():
-    
             if isinstance(value, list):
                 value = ", ".join(str(_date(item)) for item in value)
             else:
@@ -225,33 +229,30 @@ def _calendar_block(ticker):
             blocks.append(f"  {key}: {value}")
     else:
         blocks.append(f"No calendar data found for {symbol}.")
-    
+
     try:
         earnings_dates = stock.earnings_dates
-    
+
         if earnings_dates is not None and not earnings_dates.empty:
-    
             now = datetime.now()
             tz = getattr(earnings_dates.index, "tz", None)
             now = pd.Timestamp.now(tz=tz) if tz is not None else pd.Timestamp.now()
             future = earnings_dates[earnings_dates.index >= now]
-    
+
             if getattr(future, "empty", True):
                 future = earnings_dates.head(3)
             lines = [f"Upcoming/recent earnings for {symbol}:"]
-    
+
             for index, row in future.head(5).iterrows():
                 estimate = row.get("EPS Estimate")
                 estimate_text = "N/A" if estimate != estimate else estimate
-                lines.append(
-                    f"  {_date(index)}: EPS estimate {estimate_text}"
-                )
-    
+                lines.append(f"  {_date(index)}: EPS estimate {estimate_text}")
+
             blocks.append("\n".join(lines))
-    
+
     except Exception:
         pass
-    
+
     return "\n".join(blocks)
 
 
@@ -264,7 +265,7 @@ def _updates_block(symbol):
 
         if upgrades is not None and not upgrades.empty:
             lines = ["Analyst upgrades/downgrades (latest):"]
-        
+
             for index, row in upgrades.head(3).iterrows():
                 lines.append(
                     "  "
@@ -278,7 +279,7 @@ def _updates_block(symbol):
 
     try:
         summary = stock.recommendations_summary
-    
+
         if summary is not None and not summary.empty:
             row = summary.iloc[0]
             blocks.append(
@@ -287,10 +288,10 @@ def _updates_block(symbol):
                 + f"hold {row.get('hold', 'N/A')}, sell {row.get('sell', 'N/A')}, "
                 + f"strong sell {row.get('strongSell', 'N/A')}"
             )
-    
+
     except Exception:
         pass
-    
+
     try:
         filings = stock.sec_filings
         if filings:
@@ -300,26 +301,26 @@ def _updates_block(symbol):
                     f"  {filing.get('date')} | {filing.get('type')} - {filing.get('title')}"
                 )
             blocks.append("\n".join(lines))
-    
+
     except Exception:
         pass
-    
+
     try:
         insider = stock.insider_purchases
-    
+
         if insider is not None and not insider.empty:
             lines = ["Insider activity (last 6 months):"]
-    
+
             for _, row in insider.head(3).iterrows():
                 lines.append(f"  {row.iloc[0]}: {row.get('Shares', 'N/A')} shares")
             blocks.append("\n".join(lines))
-    
+
     except Exception:
         pass
-    
+
     if len(blocks) == 1:
         blocks.append("No recent updates found.")
-    
+
     return "\n".join(blocks)
 
 
@@ -329,34 +330,31 @@ def _market_earnings(days=7):
     end = today + timedelta(days=days)
 
     try:
-        frame = calendar.get_earnings_calendar(
-            start=str(today), end=str(end), limit=25
-        )
+        frame = calendar.get_earnings_calendar(start=str(today), end=str(end), limit=25)
 
     except Exception:
         return "No upcoming earnings data found."
-    
+
     if frame is None or getattr(frame, "empty", True):
         return "No upcoming earnings data found."
-    
+
     lines = ["Upcoming earnings:"]
-    
+
     for symbol, row in frame.iterrows():
-        
         market_cap = row.get("Marketcap")
         market_cap_text = (
             f"${market_cap / 1e9:,.1f}B" if market_cap and market_cap == market_cap else "N/A"
         )
-        
+
         date = row.get("Event Start Date", row.get("Earnings Date"))
         timing = row.get("Timing", "")
         estimate = row.get("EPS Estimate", "N/A")
-        
+
         lines.append(
             f"  {symbol} | {row.get('Company', 'N/A')} | {date} {timing} | "
             f"EPS est {estimate} | market cap {market_cap_text}"
         )
-    
+
     return "\n".join(lines)
 
 
@@ -366,43 +364,42 @@ def _new_ipos(days_past=7, days_future=30):
     today = datetime.now().date()
     start = today - timedelta(days=days_past)
     end = today + timedelta(days=days_future)
-    
+
     try:
-        frame = calendar.get_ipo_info_calendar(
-            start=str(start), end=str(end), limit=25
-        )
-    
+        frame = calendar.get_ipo_info_calendar(start=str(start), end=str(end), limit=25)
+
     except Exception:
         return "No IPO calendar data found."
-    
+
     if frame is None or getattr(frame, "empty", True):
         return "No IPO calendar data found."
-    
+
     lines = ["Recent and upcoming IPOs:"]
-    
+
     for symbol, row in frame.iterrows():
-    
         price = row.get("Price")
         price_from = row.get("Price From")
         price_to = row.get("Price To")
-    
+
         price_text = (
             _money(price)
             if price and price == price
-            else (f"{_money(price_from)} - {_money(price_to)}" if price_from and price_from == price_from else "N/A")
+            else (
+                f"{_money(price_from)} - {_money(price_to)}"
+                if price_from and price_from == price_from
+                else "N/A"
+            )
         )
-    
+
         shares = row.get("Shares")
-        shares_text = (
-            f"{int(shares):,}" if shares and shares == shares else "N/A"
-        )
-    
+        shares_text = f"{int(shares):,}" if shares and shares == shares else "N/A"
+
         lines.append(
             f"  {symbol} | {row.get('Company', 'N/A')} | date {_date(row.get('Date'))} | "
             f"exchange {row.get('Exchange', 'N/A')} | price {price_text} | shares {shares_text} | "
             f"{row.get('Action', 'N/A')}"
         )
-    
+
     return "\n".join(lines)
 
 

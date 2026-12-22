@@ -1,0 +1,18 @@
+{
+  "baseline_recorded_at": "2026-11-27",
+  "fixture_memories": 30,
+  "dev_queries": 10,
+  "held_out_queries": 20,
+  "retrieval": {
+    "held_out_recall_at_3": 0.7,
+    "held_out_recall_at_5": 0.7,
+    "allowed_drop": 0.05
+  },
+  "performance": {
+    "memory_count": 10000,
+    "repetitions": 30,
+    "warm_context_median_ms": 2.452,
+    "warm_context_p95_ms": 3.092,
+    "max_regression_factor": 2.0
+  }
+}

@@ -4,22 +4,27 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Optional
+from typing import Any, cast
 
 import numpy as np
 
-from ..db.repository import MemoryRepository, utc_now
 from ..config import config
+from ..db.repository import MemoryRepository, utc_now
 from ..embeddings.base import Embedder
 from .base import VectorStore
 from .faiss_store import FaissVectorStore
 
 
 class VectorSynchronizer:
-    def __init__(self, repository: MemoryRepository, embedder: Embedder,
-                 store: Optional[VectorStore] = None,
-                 index_path: Path | str = "data/edith.faiss"):
+    def __init__(
+        self,
+        repository: MemoryRepository,
+        embedder: Embedder,
+        store: VectorStore | None = None,
+        index_path: Path | str = "data/edith.faiss",
+    ) -> None:
         self.repository = repository
         self.embedder = embedder
         self.store = store or FaissVectorStore(embedder.dimension)
@@ -36,8 +41,10 @@ class VectorSynchronizer:
         # Persist the vector and pending state before updating the derived index.
         db = self.repository.connections.get()
         with self.repository._write_lock:
-            db.execute("UPDATE memories SET embedding=?,embedding_model=?,index_status='pending' WHERE id=?",
-                       (vector.tobytes(), self.embedder.model_name, int(memory_id)))
+            db.execute(
+                "UPDATE memories SET embedding=?,embedding_model=?,index_status='pending' WHERE id=?",
+                (vector.tobytes(), self.embedder.model_name, int(memory_id)),
+            )
             db.commit()
         self.store.add(memory_id, vector)
         self.store.save(self.index_path)
@@ -59,8 +66,11 @@ class VectorSynchronizer:
         self.store.save(self.index_path)
         with self.repository._write_lock:
             db = self.repository.connections.get()
-            db.execute("UPDATE memories SET index_status='pending' WHERE id=? AND user_id=? "
-                       "AND status!='active'", (int(memory_id), self.repository.user_id))
+            db.execute(
+                "UPDATE memories SET index_status='pending' WHERE id=? AND user_id=? "
+                "AND status!='active'",
+                (int(memory_id), self.repository.user_id),
+            )
             db.commit()
             self._update_index_state(db)
 
@@ -73,8 +83,10 @@ class VectorSynchronizer:
                 rebuilt = True
             else:
                 try:
-                    if state and (state["embedding_model"] != self.embedder.model_name or
-                                  state["dim"] != self.embedder.dimension):
+                    if state and (
+                        state["embedding_model"] != self.embedder.model_name
+                        or state["dim"] != self.embedder.dimension
+                    ):
                         rebuilt = True
                     else:
                         self.store.load(self.index_path)
@@ -83,10 +95,14 @@ class VectorSynchronizer:
             if rebuilt:
                 self.store = FaissVectorStore(self.embedder.dimension)
 
-            rows = self.repository.connections.get().execute(
-                "SELECT * FROM memories WHERE user_id=? AND status='active' ORDER BY id",
-                (self.repository.user_id,),
-            ).fetchall()
+            rows = (
+                self.repository.connections.get()
+                .execute(
+                    "SELECT * FROM memories WHERE user_id=? AND status='active' ORDER BY id",
+                    (self.repository.user_id,),
+                )
+                .fetchall()
+            )
             active_ids = {int(row["id"]) for row in rows}
             indexed_ids = self.store.ids()
             orphan_ids = indexed_ids - active_ids
@@ -103,32 +119,54 @@ class VectorSynchronizer:
                     reembedded += 1
                     self._persist_pending_embedding(memory_id, vector)
                 vector = self._normalized(vector)
-                if rebuilt or memory_id not in indexed_ids or row["index_status"] == "pending" or needs_model:
+                if (
+                    rebuilt
+                    or memory_id not in indexed_ids
+                    or row["index_status"] == "pending"
+                    or needs_model
+                ):
                     self.store.add(memory_id, vector)
                     added += 1
                     with self.repository._write_lock:
                         db = self.repository.connections.get()
-                        db.execute("UPDATE memories SET index_status='pending' WHERE id=?", (memory_id,))
+                        db.execute(
+                            "UPDATE memories SET index_status='pending' WHERE id=?", (memory_id,)
+                        )
                         db.commit()
             if rebuilt or added or orphan_ids:
                 self.store.save(self.index_path)
             with self.repository._write_lock:
                 db = self.repository.connections.get()
-                db.execute("UPDATE memories SET index_status='pending' WHERE user_id=? AND status!='active'",
-                           (self.repository.user_id,))
-                db.execute("UPDATE memories SET index_status='indexed' WHERE user_id=? AND status='active'",
-                           (self.repository.user_id,))
+                db.execute(
+                    "UPDATE memories SET index_status='pending' WHERE user_id=? AND status!='active'",
+                    (self.repository.user_id,),
+                )
+                db.execute(
+                    "UPDATE memories SET index_status='indexed' WHERE user_id=? AND status='active'",
+                    (self.repository.user_id,),
+                )
                 db.commit()
                 self._update_index_state(db)
-            return {"rebuilt": rebuilt, "added": added, "removed_orphans": len(orphan_ids),
-                    "reembedded": reembedded, "vector_count": len(self.store.ids()),
-                    "duration_ms": (time.perf_counter() - started) * 1000}
+            return {
+                "rebuilt": rebuilt,
+                "added": added,
+                "removed_orphans": len(orphan_ids),
+                "reembedded": reembedded,
+                "vector_count": len(self.store.ids()),
+                "duration_ms": (time.perf_counter() - started) * 1000,
+            }
         except Exception:
             raise
 
-    def search(self, query: str, top_k: int = 8, layer: Optional[str] = None,
-               kind: Optional[str] = None, subject: Optional[str] = None,
-               min_similarity: Optional[float] = None) -> list[dict[str, object]]:
+    def search(
+        self,
+        query: str,
+        top_k: int = 8,
+        layer: str | None = None,
+        kind: str | None = None,
+        subject: str | None = None,
+        min_similarity: float | None = None,
+    ) -> list[dict[str, object]]:
         if top_k < 1 or top_k > 100:
             raise ValueError("top_k must be between 1 and 100")
         if min_similarity is None:
@@ -140,8 +178,10 @@ class VectorSynchronizer:
         by_id = {memory_id: score for memory_id, score in candidates}
         ids = list(by_id)
         placeholders = ",".join("?" for _ in ids)
-        sql = f"SELECT * FROM memories WHERE user_id=? AND status='active' AND id IN ({placeholders})"
-        params: list[object] = [self.repository.user_id] + ids
+        sql = (
+            f"SELECT * FROM memories WHERE user_id=? AND status='active' AND id IN ({placeholders})"
+        )
+        params: list[object] = [self.repository.user_id, *ids]
         for field, value in (("layer", layer), ("kind", kind), ("subject", subject)):
             if value is not None:
                 sql += f" AND {field}=?"
@@ -158,19 +198,26 @@ class VectorSynchronizer:
         return result[:top_k]
 
     def verify_integrity(self) -> dict[str, object]:
-        rows = self.repository.connections.get().execute(
-            "SELECT id,embedding FROM memories WHERE user_id=? AND status='active'",
-            (self.repository.user_id,),
-        ).fetchall()
+        rows = (
+            self.repository.connections.get()
+            .execute(
+                "SELECT id,embedding FROM memories WHERE user_id=? AND status='active'",
+                (self.repository.user_id,),
+            )
+            .fetchall()
+        )
         active_ids = {int(row["id"]) for row in rows}
         missing_embeddings = sorted(int(row["id"]) for row in rows if row["embedding"] is None)
         index_ids = self.store.ids()
-        return {"missing_ids": sorted(active_ids - index_ids),
-                "orphan_ids": sorted(index_ids - active_ids),
-                "missing_embeddings": missing_embeddings,
-                "sqlite_vector_count": len(active_ids) - len(missing_embeddings),
-                "active_memory_count": len(active_ids), "index_vector_count": len(index_ids),
-                "ok": active_ids == index_ids and not missing_embeddings}
+        return {
+            "missing_ids": sorted(active_ids - index_ids),
+            "orphan_ids": sorted(index_ids - active_ids),
+            "missing_embeddings": missing_embeddings,
+            "sqlite_vector_count": len(active_ids) - len(missing_embeddings),
+            "active_memory_count": len(active_ids),
+            "index_vector_count": len(index_ids),
+            "ok": active_ids == index_ids and not missing_embeddings,
+        }
 
     def rebuild_index(self) -> dict[str, int | float | bool]:
         self.index_path.unlink(missing_ok=True)
@@ -181,11 +228,13 @@ class VectorSynchronizer:
         normalized = self._normalized(vector)
         with self.repository._write_lock:
             db = self.repository.connections.get()
-            db.execute("UPDATE memories SET embedding=?,embedding_model=?,index_status='pending' WHERE id=?",
-                       (normalized.tobytes(), self.embedder.model_name, int(memory_id)))
+            db.execute(
+                "UPDATE memories SET embedding=?,embedding_model=?,index_status='pending' WHERE id=?",
+                (normalized.tobytes(), self.embedder.model_name, int(memory_id)),
+            )
             db.commit()
 
-    def _stored_vector(self, row) -> Optional[np.ndarray]:
+    def _stored_vector(self, row: Mapping[str, Any]) -> np.ndarray | None:
         raw = row["embedding"]
         if raw is None:
             return None
@@ -200,14 +249,19 @@ class VectorSynchronizer:
             raise ValueError("embedding must have a finite, non-zero norm")
         return np.ascontiguousarray(normalized / norm)
 
-    def _index_state(self):
-        return self.repository.connections.get().execute(
-            "SELECT * FROM index_state ORDER BY rowid DESC LIMIT 1"
-        ).fetchone()
+    def _index_state(self) -> sqlite3.Row | None:
+        row = (
+            self.repository.connections.get()
+            .execute("SELECT * FROM index_state ORDER BY rowid DESC LIMIT 1")
+            .fetchone()
+        )
+        return cast(sqlite3.Row | None, row)
 
     def _update_index_state(self, db: sqlite3.Connection) -> None:
-        db.execute("""INSERT INTO index_state(embedding_model,dim,vector_count,last_synced_at)
+        db.execute(
+            """INSERT INTO index_state(embedding_model,dim,vector_count,last_synced_at)
         VALUES(?,?,?,?) ON CONFLICT(embedding_model) DO UPDATE SET dim=excluded.dim,
         vector_count=excluded.vector_count,last_synced_at=excluded.last_synced_at""",
-                   (self.embedder.model_name, self.embedder.dimension, len(self.store.ids()), utc_now()))
+            (self.embedder.model_name, self.embedder.dimension, len(self.store.ids()), utc_now()),
+        )
         db.commit()

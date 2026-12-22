@@ -1,12 +1,12 @@
 import json
+import signal
 import tempfile
 import threading
 import time
 import unittest
-import signal
-from unittest.mock import Mock, patch
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -14,13 +14,10 @@ from edith.config import EdithConfig
 from edith.db import MemoryRepository
 from edith.embeddings.base import Embedder
 from edith.extraction.confirmations import PendingConfirmationService
-from edith.extraction.extractor import ExtractionService
-from edith.extraction.extractor import SmolagentsLLMClient
+from edith.extraction.extractor import ExtractionService, SmolagentsLLMClient
 from edith.extraction.prefilter import is_extractable_message
 from edith.integration.background_worker import ExtractionWorker
 from edith.integration.shutdown import register_shutdown_flush
-from edith.integration.jarvis_adapter import JarvisMemoryAdapter
-from edith.models import MemoryInput
 from edith.vector import FaissVectorStore, VectorSynchronizer
 
 
@@ -47,20 +44,30 @@ class FakeLLM:
         return result
 
 
-def candidate(content="Prefers quiet workspaces", importance=0.8, confidence=0.9,
-              kind="preference", layer="semantic", occurred_at=None):
-    return json.dumps([{
-        "layer": layer,
-        "kind": kind,
-        "content": content,
-        "subject": "user",
-        "predicate": "workspace",
-        "entities": [],
-        "importance": importance,
-        "confidence": confidence,
-        "occurred_at": occurred_at,
-        "provenance": "user_stated",
-    }])
+def candidate(
+    content="Prefers quiet workspaces",
+    importance=0.8,
+    confidence=0.9,
+    kind="preference",
+    layer="semantic",
+    occurred_at=None,
+):
+    return json.dumps(
+        [
+            {
+                "layer": layer,
+                "kind": kind,
+                "content": content,
+                "subject": "user",
+                "predicate": "workspace",
+                "entities": [],
+                "importance": importance,
+                "confidence": confidence,
+                "occurred_at": occurred_at,
+                "provenance": "user_stated",
+            }
+        ]
+    )
 
 
 class ExtractionTests(unittest.TestCase):
@@ -71,14 +78,17 @@ class ExtractionTests(unittest.TestCase):
         self.repo = MemoryRepository(self.root / "edith.db")
         self.addCleanup(self.repo.close)
         self.settings = EdithConfig(
-            database_path=self.root / "edith.db", index_path=self.root / "edith.faiss",
-            extraction_idle_minutes=60, extraction_batch_messages=8,
+            database_path=self.root / "edith.db",
+            index_path=self.root / "edith.faiss",
+            extraction_idle_minutes=60,
+            extraction_batch_messages=8,
             pending_confirmation_ttl_turns=4,
         )
         self.conversation_id = self.repo.create_conversation()
         self.embedder = FakeEmbedder()
-        self.sync = VectorSynchronizer(self.repo, self.embedder,
-                                       FaissVectorStore(3), self.root / "edith.faiss")
+        self.sync = VectorSynchronizer(
+            self.repo, self.embedder, FaissVectorStore(3), self.root / "edith.faiss"
+        )
 
     def user_turn(self, text, assistant="Response."):
         self.repo.add_message(self.conversation_id, "user", text)
@@ -86,8 +96,10 @@ class ExtractionTests(unittest.TestCase):
 
     def extractor(self, *outputs):
         return ExtractionService(
-            self.repo, FakeLLM(outputs), self.settings,
-            clock=lambda: datetime(2026, 11, 22, 17, 0, tzinfo=timezone.utc),
+            self.repo,
+            FakeLLM(outputs),
+            self.settings,
+            clock=lambda: datetime(2026, 11, 22, 17, 0, tzinfo=UTC),
             synchronizer=self.sync,
         )
 
@@ -103,15 +115,23 @@ class ExtractionTests(unittest.TestCase):
         stats = low.process_conversation(self.conversation_id)
         self.assertEqual(stats["saved"], 0)
         self.assertEqual(len(self.repo.list_memories()), 0)
-        self.assertTrue(all(row["extracted"] == 1 for row in self.repo.get_messages(self.conversation_id)))
+        self.assertTrue(
+            all(row["extracted"] == 1 for row in self.repo.get_messages(self.conversation_id))
+        )
 
         self.user_turn("I have a project review next Tuesday.")
-        output = candidate(content="Project review scheduled for 2026-12-01T09:00:00-05:00",
-                           kind="event", layer="episodic", occurred_at="2026-12-01T09:00:00-05:00")
+        output = candidate(
+            content="Project review scheduled for 2026-12-01T09:00:00-05:00",
+            kind="event",
+            layer="episodic",
+            occurred_at="2026-12-01T09:00:00-05:00",
+        )
         llm = FakeLLM([output])
         extractor = ExtractionService(
-            self.repo, llm, self.settings,
-            clock=lambda: datetime(2026, 11, 22, 17, 0, tzinfo=timezone.utc),
+            self.repo,
+            llm,
+            self.settings,
+            clock=lambda: datetime(2026, 11, 22, 17, 0, tzinfo=UTC),
             synchronizer=self.sync,
         )
         stats = extractor.process_conversation(self.conversation_id)
@@ -120,8 +140,9 @@ class ExtractionTests(unittest.TestCase):
         self.assertIn("America/Toronto", llm.calls[0][1])
         self.assertNotIn("Assistant mentioned", llm.calls[0][1])
         self.assertEqual(llm.calls[0][2], 0.0)
-        self.assertEqual(self.repo.list_memories(layer="episodic")[0]["occurred_at"],
-                         "2026-12-01T14:00:00Z")
+        self.assertEqual(
+            self.repo.list_memories(layer="episodic")[0]["occurred_at"], "2026-12-01T14:00:00Z"
+        )
 
     def test_junk_batch_skips_llm_permanently(self):
         self.user_turn("Thanks!")
@@ -130,11 +151,15 @@ class ExtractionTests(unittest.TestCase):
         stats = extractor.process_conversation(self.conversation_id)
         self.assertEqual(stats["skipped"], 1)
         self.assertEqual(llm.calls, [])
-        self.assertTrue(all(row["extracted"] == 1 for row in self.repo.get_messages(self.conversation_id)))
+        self.assertTrue(
+            all(row["extracted"] == 1 for row in self.repo.get_messages(self.conversation_id))
+        )
 
     def test_sensitive_candidate_waits_for_explicit_yes_and_is_purged(self):
         self.user_turn("I have a health condition I want to remember.")
-        extraction = self.extractor(candidate(content="I was diagnosed with diabetes", kind="profile_fact"))
+        extraction = self.extractor(
+            candidate(content="I was diagnosed with diabetes", kind="profile_fact")
+        )
         self.assertEqual(extraction.process_conversation(self.conversation_id)["pending"], 1)
         self.assertEqual(len(self.repo.list_memories()), 0)
         db = self.repo.connections.get()
@@ -149,29 +174,43 @@ class ExtractionTests(unittest.TestCase):
         self.assertIn("remember that", result)
         memory = self.repo.list_memories()[0]
         self.assertEqual(memory["provenance"], "user_confirmed")
-        self.assertEqual(db.execute("SELECT candidate_json FROM pending_confirmations WHERE id=?",
-                                    (pending_id,)).fetchone()[0], "{}")
+        self.assertEqual(
+            db.execute(
+                "SELECT candidate_json FROM pending_confirmations WHERE id=?", (pending_id,)
+            ).fetchone()[0],
+            "{}",
+        )
 
     def test_sensitive_candidate_no_and_expiry_purge_candidate(self):
         self.user_turn("I have a health issue.")
-        extraction = self.extractor(candidate(content="User takes a prescribed medication", kind="profile_fact"))
+        extraction = self.extractor(
+            candidate(content="User takes a prescribed medication", kind="profile_fact")
+        )
         extraction.process_conversation(self.conversation_id)
         confirmations = PendingConfirmationService(self.repo, self.sync, ttl_turns=4)
         self.assertTrue(confirmations.claim_prompt(self.conversation_id))
-        self.assertEqual(confirmations.resolve_reply(self.conversation_id, "no thanks"),
-                         "Okay, I won’t save it.")
+        self.assertEqual(
+            confirmations.resolve_reply(self.conversation_id, "no thanks"), "Okay, I won’t save it."
+        )
         self.assertEqual(len(self.repo.list_memories()), 0)
 
         pending_id = self.repo.add_pending_confirmation(
-            self.conversation_id, {"content": "private candidate"}, "sensitive_category:health",
-            expires_after_turn=1, asked=True,
+            self.conversation_id,
+            {"content": "private candidate"},
+            "sensitive_category:health",
+            expires_after_turn=1,
+            asked=True,
         )
         self.user_turn("Can you help with something else?")
         self.user_turn("Another unrelated question for you.")
         confirmations.expire(self.conversation_id)
-        row = self.repo.connections.get().execute(
-            "SELECT candidate_json,status FROM pending_confirmations WHERE id=?", (pending_id,)
-        ).fetchone()
+        row = (
+            self.repo.connections.get()
+            .execute(
+                "SELECT candidate_json,status FROM pending_confirmations WHERE id=?", (pending_id,)
+            )
+            .fetchone()
+        )
         self.assertEqual(tuple(row), ("{}", "expired"))
 
     def test_invalid_json_gets_one_repair_retry_then_marks_batch_complete(self):
@@ -185,7 +224,7 @@ class ExtractionTests(unittest.TestCase):
 
     def test_secret_candidate_dropped_and_messages_redacted_before_database(self):
         secret = "sk-1234567890abcdefghijklmn"
-        message_id = self.repo.add_message(self.conversation_id, "user", "My key is " + secret)
+        self.repo.add_message(self.conversation_id, "user", "My key is " + secret)
         stored = self.repo.get_messages(self.conversation_id)[0]["content"]
         self.assertNotIn(secret, stored)
         self.assertEqual(stored, "My key is [REDACTED]")
@@ -212,22 +251,29 @@ class ExtractionTests(unittest.TestCase):
         service = ExtractionService(self.repo, llm, self.settings)
         with self.assertRaisesRegex(RuntimeError, "temporary"):
             service.process_conversation(self.conversation_id)
-        self.assertTrue(all(row["extracted"] == 0 for row in self.repo.get_messages(self.conversation_id)))
+        self.assertTrue(
+            all(row["extracted"] == 0 for row in self.repo.get_messages(self.conversation_id))
+        )
 
     def test_worker_retries_transient_failure_and_marks_after_success(self):
         self.user_turn("I prefer quiet workspaces.")
+
         class RetryExtractor:
             attempts = 0
+
             def process_conversation(inner, conversation_id):
                 inner.attempts += 1
                 if inner.attempts == 1:
                     raise RuntimeError("temporary failure")
-                self.repo.mark_messages_extracted([row["id"] for row in
-                                                   self.repo.unextracted_messages(conversation_id)])
+                self.repo.mark_messages_extracted(
+                    [row["id"] for row in self.repo.unextracted_messages(conversation_id)]
+                )
                 return {"processed": 2, "saved": 0, "pending": 0, "skipped": 0}
+
         extractor = RetryExtractor()
-        worker = ExtractionWorker(self.repo, extractor, self.settings, max_retries=2,
-                                  backoff_seconds=0.001)
+        worker = ExtractionWorker(
+            self.repo, extractor, self.settings, max_retries=2, backoff_seconds=0.001
+        )
         worker.start(catch_up=False)
         worker.enqueue(self.conversation_id)
         self.assertTrue(worker.flush(timeout=2.0))
@@ -240,9 +286,11 @@ class ExtractionTests(unittest.TestCase):
             def generate(inner, messages, stop_sequences, temperature):
                 from smolagents import ChatMessage
                 from smolagents.models import MessageRole
+
                 inner.messages = messages
                 inner.temperature = temperature
                 return ChatMessage(role=MessageRole.ASSISTANT, content="[]")
+
         model = Model()
         result = SmolagentsLLMClient(model).complete("system", "user", temperature=0.0)
         self.assertEqual(result, "[]")
@@ -252,12 +300,15 @@ class ExtractionTests(unittest.TestCase):
     def test_end_conversation_triggers_immediate_extraction(self):
         self.user_turn("I prefer quiet workspaces.")
         done = threading.Event()
+
         class EventExtractor:
             def process_conversation(inner, conversation_id):
                 done.set()
-                self.repo.mark_messages_extracted([row["id"] for row in
-                                                   self.repo.unextracted_messages(conversation_id)])
+                self.repo.mark_messages_extracted(
+                    [row["id"] for row in self.repo.unextracted_messages(conversation_id)]
+                )
                 return {"processed": 2, "saved": 0, "pending": 0, "skipped": 0}
+
         worker = ExtractionWorker(self.repo, EventExtractor(), self.settings, max_retries=0)
         worker.start(catch_up=False)
         worker.end_conversation(self.conversation_id)
@@ -270,12 +321,15 @@ class ExtractionTests(unittest.TestCase):
         self.user_turn("I prefer quiet workspaces.")
         self.user_turn("I prefer morning meetings.")
         done = threading.Event()
+
         class EventExtractor:
             def process_conversation(inner, conversation_id):
                 done.set()
-                self.repo.mark_messages_extracted([row["id"] for row in
-                                                   self.repo.unextracted_messages(conversation_id)])
+                self.repo.mark_messages_extracted(
+                    [row["id"] for row in self.repo.unextracted_messages(conversation_id)]
+                )
                 return {"processed": 4, "saved": 0, "pending": 0, "skipped": 0}
+
         worker = ExtractionWorker(self.repo, EventExtractor(), settings, max_retries=0)
         start = time.monotonic()
         worker.after_response(self.conversation_id)
@@ -301,8 +355,11 @@ class ExtractionTests(unittest.TestCase):
         self.repo.add_message(second_conversation, "user", "I prefer morning meetings.")
         llm2 = FakeLLM([candidate(content="Prefers morning meetings")])
         worker2 = ExtractionWorker(
-            self.repo, ExtractionService(self.repo, llm2, self.settings),
-            self.settings, max_retries=0)
+            self.repo,
+            ExtractionService(self.repo, llm2, self.settings),
+            self.settings,
+            max_retries=0,
+        )
         worker2.start(catch_up=True)
         self.assertTrue(worker2.flush(timeout=3.0))
         self.assertEqual(len(self.repo.list_memories()), 2)
@@ -312,12 +369,15 @@ class ExtractionTests(unittest.TestCase):
         settings = EdithConfig(extraction_idle_minutes=0, extraction_batch_messages=8)
         self.user_turn("I prefer quiet workspaces.")
         done = threading.Event()
+
         class EventExtractor:
             def process_conversation(inner, conversation_id):
                 done.set()
-                self.repo.mark_messages_extracted([row["id"] for row in
-                                                   self.repo.unextracted_messages(conversation_id)])
+                self.repo.mark_messages_extracted(
+                    [row["id"] for row in self.repo.unextracted_messages(conversation_id)]
+                )
                 return {"processed": 2, "saved": 0, "pending": 0, "skipped": 0}
+
         worker = ExtractionWorker(self.repo, EventExtractor(), settings, max_retries=0)
         start = time.monotonic()
         worker.after_response(self.conversation_id)
@@ -329,9 +389,11 @@ class ExtractionTests(unittest.TestCase):
     def test_shutdown_registration_installs_atexit_and_signal_flush_once(self):
         fake_worker = Mock()
         fake_worker.flush.return_value = True
-        with patch("edith.integration.shutdown.atexit.register") as at_exit, \
-             patch("edith.integration.shutdown.signal.getsignal", return_value=signal.SIG_IGN), \
-             patch("edith.integration.shutdown.signal.signal") as install_handler:
+        with (
+            patch("edith.integration.shutdown.atexit.register") as at_exit,
+            patch("edith.integration.shutdown.signal.getsignal", return_value=signal.SIG_IGN),
+            patch("edith.integration.shutdown.signal.signal") as install_handler,
+        ):
             register_shutdown_flush(fake_worker, timeout_seconds=1.0)
             self.assertEqual(at_exit.call_count, 1)
             self.assertEqual(install_handler.call_count, 2)
